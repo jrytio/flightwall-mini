@@ -1,5 +1,5 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
-import asyncio, datetime, json, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
+import asyncio, datetime, json, math, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 import aiohttp
 from PIL import Image
@@ -102,9 +102,33 @@ class Drawing(unittest.TestCase):
                 put(data, "2", "wall.bin"); self.assertEqual((newest()["version"], newest()["file"]), ("2", os.path.join(data, "firmware", "wall.bin")))
 
     def test_the_last_line_says_where_it_is(self):
-        for d, want in (({"bearing": 315, "miles": 14.2}, ["NW - 14mi"]), ({"bearing": 0, "miles": 1}, ["N - 1mi"]), ({"bearing": 359.9, "miles": 120.6}, ["N - 121mi"]), ({"bearing": 90, "miles": .3}, ["Overhead"]), ({"track": 180}, [])):
+        for d, want in (({"bearing": 315, "miles": 4.2}, ["NW", "4mi", "FL380"]), ({"bearing": 0, "miles": 1}, ["N", "1mi", "FL380"]), ({"bearing": 359.9, "miles": 120.6}, ["N", "121mi", "FL380"]), ({"bearing": 90, "miles": .3}, ["Overhead", "FL380"]), ({"track": 180}, ["FL380"]),
+                        ({"bearing": 90, "miles": 14, "alt": 10800}, ["E", "14mi", "10,800 ft"]), ({"bearing": 295, "miles": 118, "alt": 10800}, ["NW", "118mi", "10,800 ft"]), ({"bearing": 225, "miles": 14, "alt": None}, ["SW", "14mi"])):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
-            scenes._flies(c, 61, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want + ["FL380"])
+            scenes._flies(c, 60, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want)
+
+    def test_the_eight_directions(self):
+        self.assertEqual([scenes.compass_word(x) for x in (0, 22.4, 22.6, 90, 135, 180, 225, 270, 315, 337.4, 337.6, 359.9)], "N N NE E SE S SW W NW NW N N".split())
+
+    def test_the_dot_says_whether_it_comes_closer(self):
+        at = lambda bearing, track: scenes._closer({"bearing": bearing, "track": track})
+        self.assertEqual([at(0, 180), at(0, 0), at(0, 90), at(0, 270), at(350, 175), at(10, 355), at(90, 225), at(None, 90), at(90, None)], [1, -1, 0, 0, 1, -1, 1, 0, 0])
+        # one that flies straight past: closer, about the same, away, and never back
+        seen = [at(math.degrees(math.atan2(x, 5)) % 360, 90) for x in range(-60, 61)]
+        self.assertEqual(seen, sorted(seen, reverse=True)); self.assertEqual(set(seen), {1, 0, -1}); self.assertLess(seen.count(0), 4)
+        inks = (scenes.GREEN, scenes.SOFT, scenes.RED)
+        for track, ink in ((180, scenes.GREEN), (90, scenes.SOFT), (0, scenes.RED), (None, scenes.SOFT)):
+            c = Canvas(); scenes._flies(c, 60, {"bearing": 0, "miles": 9, "track": track}); self.assertEqual([k for k in inks if k in {x[1] for x in c.img.getcolors()}], [ink])
+
+    def test_nothing_is_said_twice(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("overhead", "coming", "rare"):
+                for scene, data in samples.make(name):
+                    for seen in (True, False):
+                        c, said = Canvas(), []; real, roll = c.text, c.scroll
+                        c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k); c.scroll = lambda x, y, room, text, *a, **k: said.append(text) or roll(x, y, room, text, *a, **k)
+                        for t in range(0, 30): scenes.draw(scene, c, t, {**data, "visible": seen}, Logos(d))
+                        self.assertEqual([x for x in said if "Look" in x or "of here" in x or not x.strip()], [], scene)
 
     def test_heights_the_way_controllers_say_them(self):
         self.assertEqual([scenes.height(f) for f in (0, 900, 17900, 18000, 24300, 30000, 45000)], ["0 ft", "900 ft", "17,900 ft", "FL180", "FL243", "FL300", "FL450"])
@@ -112,10 +136,11 @@ class Drawing(unittest.TestCase):
     def test_the_last_line_never_runs_together(self):
         for x, right in ((2, W - 1), (5, W - 5)):
             for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, 200)] + [(0, .2)]:
-                for alt in (900, 9400, 38000, 45000):
-                    c = Canvas(); scenes._flies(c, 61, {"alt": alt, "bearing": bearing, "miles": miles, "climb": -900}, scenes.SKY, x, right)
+                for alt in (900, 9400, 17900, 45000):
+                    c = Canvas(); scenes._flies(c, 61, {"alt": alt, "bearing": bearing, "track": bearing, "miles": miles, "climb": -900}, scenes.SKY, x, right)
                     at = lambda ink: [i for i in range(W) if any(c.img.getpixel((i, y)) == ink for y in range(48, H))]
-                    self.assertGreaterEqual(min(at(scenes.SOFT) + at(scenes.AMBER)) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
+                    self.assertLess(max(at(scenes.SKY)), right); high = [i for i in at(scenes.SOFT) + at(scenes.AMBER) if i > max(at(scenes.SKY))]
+                    self.assertGreaterEqual(min(high) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
     def test_where_to_look(self):
         self.assertEqual([scenes._look(d) for d in ({"bearing": 180, "miles": 2.2}, {"bearing": 10, "miles": 0.3}, {})], ["Look S, 2 mi away", "Right above you", None])

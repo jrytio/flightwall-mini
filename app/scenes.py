@@ -49,7 +49,7 @@ def _logo(c, d, logos, x, y, size):
 
 
 def _look(d):
-    """Where to look for a plane, in words only: everybody takes an arrow for the way it flies."""
+    """Where to look for a plane, for a flash: that has no last line."""
     if d.get("bearing") is None:
         return None
     if d["miles"] < 0.5:
@@ -62,21 +62,36 @@ def _look(d):
 def _nearest(d):
     """When and where a plane comes closest."""
     n = d.get("nearest")
-    return n and f"Nearest {clock(n['at'])}, {n['miles']:.0f} mi {compass_word(n['bearing'])}"
+    return n and f"Nearest {clock(n['at'])[:-3]}, {n['miles']:.0f}mi {compass_word(n['bearing'])}"      # within the hour: no AM or PM, or it has to scroll
+
+
+def _closer(d):
+    """Whether a plane is coming closer (1), going away (-1) or flying past at about the same distance (0). From the way it flies and
+    where it is, not from two distances: those jump about. A plane that flies straight on goes from 1 by 0 to -1, and never back."""
+    if d.get("track") is None or d.get("bearing") is None:
+        return 0
+    toward = math.cos(math.radians(d["track"] - d["bearing"] - 180))
+    return 0 if abs(toward) < 0.17 else 1 if toward > 0 else -1      # within 10 degrees of square to us
 
 
 def _flies(c, y, d, color=AMBER, x=M, right=W - M):
-    """Last line for a plane: where it is from here and how high. No arrow: everybody takes one for the way it flies."""
+    """Last line for a plane: where it is from here, with a dot that is green when it comes closer, red when it goes away and gray when it
+    flies past at about the same distance, and how high. No arrow: everybody takes one for the way it flies."""
     end = x
     if d.get("bearing") is not None:
-        end = x + c.text(x, y, "Overhead" if d["miles"] < 0.5 else f"{compass_word(d['bearing'])} - {d['miles']:.0f}mi", SMALL, color)
+        near = d["miles"] < 0.5
+        end += c.text(x, y, "Overhead" if near else compass_word(d["bearing"]), SMALL, color)
+        if not near:
+            c.d.ellipse((end + 3, y - 6, end + 7, y - 2), fill={1: GREEN, 0: SOFT, -1: RED}[_closer(d)])
+            end += 11
+            end += c.text(end, y, f"{d['miles']:.0f}mi", SMALL, color)
     if d.get("alt") is None:
         return
-    text = height(d['alt'])
-    left = right - width(text, SMALL_LIGHT)
-    c.text(right, y, text, SMALL_LIGHT, SOFT, "r")
+    high = height(d["alt"])
+    left = right - width(high, SMALL_LIGHT)
+    c.text(right, y, high, SMALL_LIGHT, SOFT, "r")
     climb = d.get("climb") or 0
-    if abs(climb) > 250 and left - end > 8:
+    if abs(climb) > 250 and left - end > 11:
         cx, up = left - 5, 2 if climb > 0 else -2
         c.d.polygon([(cx - 2, y - 4 + up // 2), (cx + 2, y - 4 + up // 2), (cx, y - 4 - up // 2)], fill=GREEN if climb > 0 else AMBER)
 
@@ -116,11 +131,9 @@ def overhead(c, t, d, logos):
     else:
         c.scroll(x, 25, room, name, _big(name, room, MEDIUM, SEMI, SMALL), WHITE, t)
     # one line for what there is to say, taking turns
-    say = [(_look(d), AMBER)] if _look(d) else []
-    if routed:
-        say.append((f"{d['from']['city']} to {d['to']['city']}", WHITE))
+    say = [(f"{d['from']['city']} to {d['to']['city']}", WHITE)] if routed else []
     if d.get("nearest") and d["nearest"]["at"] > (d.get("now") or time.time()) + 45:
-        say.insert(1, (_nearest(d), AMBER))
+        say.insert(0, (_nearest(d), AMBER))
     who = d.get("airline") or d.get("owner") or ("Military" if d.get("military") else None)
     if who and not (has_logo and routed):
         say.append((who, SOFT))
@@ -149,9 +162,9 @@ def coming(c, t, d, logos):
         c.text(x, 36, f"{d['from']['code']} to {d['to']['code']}", SMALL_LIGHT, SOFT)
     elif _flight(d):
         c.text(x, 36, _flight(d), SMALL_LIGHT, SOFT)
-    say = [_nearest(d), f"In view {clock(d['coming'])}" if d.get("coming") else None, f"Now {d['miles']:.0f} mi {compass_word(d['bearing'])} of here"]
+    say = [_nearest(d), f"In view {clock(d['coming'])}" if d.get("coming") else None]
     say = [s for s in say if s]
-    c.moving = True
+    c.moving = len(say) > 1
     c.scroll(M, 48, W - 2 * M, say[int(t / 5) % len(say)], SMALL_LIGHT, AMBER if int(t / 5) % len(say) == 0 else WHITE, t % 5)
     _flies(c, LAST, d)
 
@@ -227,10 +240,8 @@ def rare(c, t, d, logos):
     lines = [" · ".join(x for x in (d.get("airline") or d.get("owner"), _flight(d)) if x) or "Private flight"]
     if d.get("from") and d.get("to"):
         lines.append(f"{d['from']['city']} to {d['to']['city']}")
-    if _look(d):
-        lines.insert(1, _look(d))
     k = min(len(lines) - 1, int(t / 5))
-    c.scroll(38, 42, W - M - 38, lines[k], SMALL_LIGHT, AMBER if lines[k] == _look(d) else SOFT, t - 5 * k)
+    c.scroll(38, 42, W - M - 38, lines[k], SMALL_LIGHT, SOFT, t - 5 * k)
     _flies(c, LAST, d, color)
 
 
