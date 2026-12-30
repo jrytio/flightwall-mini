@@ -23,6 +23,19 @@ def source(folder, **settings):
 
 
 class Drawing(unittest.TestCase):
+    def test_a_margin_all_around(self):
+        """At the very edge things look cut off, also when they aren't. Only what flashes or runs around the edge goes there."""
+        long = {"type_name": "Boeing 777-300ER Stratotanker", "airline": "A very long name for an airline", "who": "Somebody with a long name", "why": "Something very rare overhead", "number": "UAE231", "alt": 41000, "climb": 900}
+        with tempfile.TemporaryDirectory() as d:
+            for name in samples.NAMES:
+                if name in ("favorite", "setup"):
+                    continue
+                for scene, data in samples.make(name):
+                    for extra in ({}, {k: v for k, v in long.items() if k in data}, {"track": 90, "miles": 88, "bearing": 315}):
+                        for t in range(0, 160, 3):
+                            c = Canvas(); scenes.draw(scene, c, 1.6 + t / 4, {**data, **extra}, Logos(d)); x0, y0, x1, y1 = c.img.getbbox()
+                            self.assertGreaterEqual(min(x0, y0, W - x1, H - y1), scenes.M, (scene, t, extra, (x0, y0, x1, y1)))
+
     def test_every_sample_draws_at_every_moment(self):
         with tempfile.TemporaryDirectory() as d:
             for name in samples.NAMES:

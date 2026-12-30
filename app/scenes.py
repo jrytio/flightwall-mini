@@ -9,7 +9,9 @@ import segno
 
 from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, W, WHITE, big_plane, plane, width
 
-TOP = W - width("12:59", SMALL) - 6     # how far the first line may go: the time is in the upper right corner of every screen
+M = 2                                   # the margin: nothing but a flash or the lights comes closer to the edge than this many pixels
+FIRST, LAST = M + 8, H - M - 2          # the baselines of the first and the last line; below it there is room for the tail of a g
+TOP = W - M - width("12:59", SMALL) - 5     # how far the first line may go: the time is in the upper right corner of every screen
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 
@@ -62,7 +64,7 @@ def _nearest(d):
     return n and f"Nearest {clock(n['at'])}, {n['miles']:.0f} mi {compass_word(n['bearing'])}"
 
 
-def _flies(c, y, d, color=AMBER, x=2, right=W - 1):
+def _flies(c, y, d, color=AMBER, x=M, right=W - M):
     """Last line for a plane: which way it flies and how high."""
     end = x
     if d.get("track") is not None:
@@ -81,7 +83,7 @@ def _flies(c, y, d, color=AMBER, x=2, right=W - 1):
 
 def _route(c, x, y, d):
     a, b = d["from"]["code"], d["to"]["code"]
-    size = MEDIUM if width(a, MEDIUM) + width(b, MEDIUM) + 17 <= W - x else SEMI
+    size = MEDIUM if width(a, MEDIUM) + width(b, MEDIUM) + 17 <= W - M - x else SEMI
     w = c.text(x, y, a, size, WHITE)
     c.picture(plane(AMBER), x + w + 2, y - 10)
     c.text(x + w + 17, y, b, size, WHITE)
@@ -102,10 +104,10 @@ def _flight(d):
 
 
 def overhead(c, t, d, logos):
-    has_logo = _logo(c, d, logos, 0, 1, 37)
-    x, room = 40, W - 40
+    has_logo = _logo(c, d, logos, M, M, 38 - M)
+    x, room = 40, W - M - 40
     num = _flight(d) or ("Military" if d.get("military") else "Private")
-    c.text(x, 9, num, SMALL, SKY, room=TOP - x)
+    c.text(x, FIRST, num, SMALL, SKY, room=TOP - x)
     name = d.get("type_name") or "Unknown plane"
     routed = d.get("from") and d.get("to")
     if routed:
@@ -126,8 +128,8 @@ def overhead(c, t, d, logos):
         say.append((f"{d['speed']} mph" if d.get("speed") else "Private flight", SOFT))
     k = int(t / 6) % len(say)
     c.moving = len(say) > 1
-    c.scroll(2, 49, W - 4, say[k][0], SMALL_LIGHT, say[k][1], t % 6 if len(say) > 1 else t)
-    _flies(c, 61, d)
+    c.scroll(M, 48, W - 2 * M, say[k][0], SMALL_LIGHT, say[k][1], t % 6 if len(say) > 1 else t)
+    _flies(c, LAST, d)
 
 
 def new_plane(c, t, d, logos):
@@ -143,10 +145,10 @@ def new_plane(c, t, d, logos):
 
 def coming(c, t, d, logos):
     """A neat plane that isn't in view yet: what it is, how long it takes and where to look then."""
-    _logo(c, d, logos, 0, 1, 37)
-    x, room, now = 40, W - 40, d.get("now") or time.time()
+    _logo(c, d, logos, M, M, 38 - M)
+    x, room, now = 40, W - M - 40, d.get("now") or time.time()
     left = d["nearest"]["at"] - now
-    c.text(x, 9, f"In {span(left)}" if left >= 60 else "Any minute", SMALL, AMBER, room=TOP - x)
+    c.text(x, FIRST, f"In {span(left)}" if left >= 60 else "Any minute", SMALL, AMBER, room=TOP - x)
     name = d.get("type_name") or d.get("type") or "Neat plane"
     c.scroll(x, 24, room, name, _big(name, room, MEDIUM, SEMI, SMALL), WHITE, t)
     if d.get("from") and d.get("to"):
@@ -156,8 +158,8 @@ def coming(c, t, d, logos):
     say = [_nearest(d), f"In view {clock(d['coming'])}" if d.get("coming") else None, f"Now {d['miles']:.0f} mi {compass_word(d['bearing'])} of here"]
     say = [s for s in say if s]
     c.moving = True
-    c.scroll(2, 49, W - 4, say[int(t / 5) % len(say)], SMALL_LIGHT, AMBER if int(t / 5) % len(say) == 0 else WHITE, t % 5)
-    _flies(c, 61, d)
+    c.scroll(M, 48, W - 2 * M, say[int(t / 5) % len(say)], SMALL_LIGHT, AMBER if int(t / 5) % len(say) == 0 else WHITE, t % 5)
+    _flies(c, LAST, d)
 
 
 def favorite(c, t, d, logos):
@@ -168,7 +170,7 @@ def favorite(c, t, d, logos):
         back, ink = (AMBER, (0, 0, 0)) if on else ((0, 0, 0), AMBER)
         c.moving, c.clock = True, False
         c.d.rectangle((0, 0, W, H), fill=back)
-        for text, y, name in (("Your favorite", 13, SMALL), (d.get("favorite") or "", 36, _big(d.get("favorite") or "", W - 6, LARGE, BIG, MEDIUM)), ("is on its way" if d.get("coming") else "is in view", 60, SMALL)):
+        for text, y, name in (("Your favorite", 13, SMALL), (d.get("favorite") or "", 36, _big(d.get("favorite") or "", W - 6, LARGE, BIG, MEDIUM)), ("is on its way" if d.get("coming") else "is in view", 61, SMALL)):
             c.text(W // 2, y, text, name, ink, "m")
         c.d.line((0, 44, int(W * t / 3.2), 44), fill=ink)
         x = int(-12 + (W + 12) * t / 3.2)
@@ -184,11 +186,11 @@ def favorite(c, t, d, logos):
 
 def friend_overhead(c, t, d, logos):
     """Someone you know is in the plane above the house."""
-    c.frame(AMBER if blink(t, 0.8) or t > 4 else FAINT)
+    c.frame(M, AMBER if blink(t, 0.8) or t > 4 else FAINT)
     c.moving = t < 4.2
     _logo(c, d, logos, 4, 15, 30)
-    c.inset = 3
-    c.text(5, 12, "LOOK UP!" if d.get("bearing") is None or d["miles"] < 0.5 else f"LOOK {compass_word(d['bearing'])}!", SMALL, AMBER)
+    c.inset = (3, 3)
+    c.text(5, 13, "LOOK UP!" if d.get("bearing") is None or d["miles"] < 0.5 else f"LOOK {compass_word(d['bearing'])}!", SMALL, AMBER)
     line = f"That's {d['who']}"
     c.scroll(38, 28, W - 42, line, _big(line, W - 42, MEDIUM, SEMI, SMALL), WHITE, t)
     c.scroll(38, 41, W - 42, " · ".join(s for s in (d.get("number"), f"{d['from']['city']} to {d['to']['city']}") if s), SMALL_LIGHT, SOFT, t)
@@ -199,20 +201,20 @@ def rare(c, t, d, logos):
     color = RED if d.get("squawk") in ("7500", "7600", "7700") else AMBER
     on = blink(t, 0.7) or t > 6
     c.moving = t < 6.2
-    c.d.rectangle((0, 0, TOP + 2, 12), fill=color if on else FAINT)
-    c.text(2, 10, d["why"], _big(d["why"], TOP - 2, SMALL, SMALL_LIGHT), (0, 0, 0) if on else color, room=TOP - 2)
+    c.d.rectangle((M, M, TOP + 2, M + 11), fill=color if on else FAINT)
+    c.text(M + 2, M + 9, d["why"], _big(d["why"], TOP - M - 2, SMALL, SMALL_LIGHT), (0, 0, 0) if on else color, room=TOP - M - 2)
     img = logos.fit(d["logo"], 32, 32) if d.get("logo") and not d.get("military") else None
-    c.picture(img or big_plane(color, int(d.get("track") or 45) // 15 * 15, 32), 1, 15, 33, 33)
+    c.picture(img or big_plane(color, int(d.get("track") or 45) // 15 * 15, 32), M, 15, 33, 33)
     name = d.get("type_name") or _flight(d) or "Unknown plane"
-    c.scroll(38, 29, W - 39, name, _big(name, W - 39, MEDIUM, SEMI), WHITE, t)
+    c.scroll(38, 29, W - M - 38, name, _big(name, W - M - 38, MEDIUM, SEMI), WHITE, t)
     lines = [" · ".join(x for x in (d.get("airline") or d.get("owner"), _flight(d)) if x) or "Private flight"]
     if d.get("from") and d.get("to"):
         lines.append(f"{d['from']['city']} to {d['to']['city']}")
     if _look(d):
         lines.insert(1, _look(d))
     k = min(len(lines) - 1, int(t / 5))
-    c.scroll(38, 42, W - 39, lines[k], SMALL_LIGHT, AMBER if lines[k] == _look(d) else SOFT, t - 5 * k)
-    _flies(c, 61, d, color)
+    c.scroll(38, 42, W - M - 38, lines[k], SMALL_LIGHT, AMBER if lines[k] == _look(d) else SOFT, t - 5 * k)
+    _flies(c, LAST, d, color)
 
 
 # ---- people's flights --------------------------------------------------------------------------
@@ -221,17 +223,17 @@ def tracked(c, t, d, logos):
     """One followed flight: who, the plane on its way, and when it lands."""
     now, part, status = d.get("now") or time.time(), d.get("part"), d.get("status")
     num = d.get("number") or ""
-    room = TOP - width(num, SMALL_LIGHT) - 7
-    x = 2 + c.text(2, 9, d["who"], _big(d["who"], room, SMALL, SMALL_LIGHT), WHITE, room=room) + 5
-    c.text(x, 9, num, SMALL_LIGHT, SKY)
+    room = TOP - width(num, SMALL_LIGHT) - M - 5
+    x = M + c.text(M, FIRST, d["who"], _big(d["who"], room, SMALL, SMALL_LIGHT), WHITE, room=room) + 5
+    c.text(x, FIRST, num, SMALL_LIGHT, SKY)
     # the way there
     a, b = d["from"]["code"], d["to"]["code"]
-    x0 = 2 + c.text(2, 24, a, SMALL, AMBER) + 5
-    x1 = W - 2 - c.text(W - 2, 24, b, SMALL, AMBER, "r") - 5
+    x0 = M + c.text(M, 23, a, SMALL, AMBER) + 5
+    x1 = W - M - c.text(W - M, 23, b, SMALL, AMBER, "r") - 5
     p = 1 if status == "landed" else part or 0
     for i in range(x0, x1, 4):
-        c.d.rectangle((i, 20, i + 1, 20), fill=GREEN if (i - x0) / (x1 - x0) < p else DIM)
-    c.picture(plane(WHITE), int(x0 + (x1 - x0 - 13) * p), 15)
+        c.d.rectangle((i, 19, i + 1, 19), fill=GREEN if (i - x0) / (x1 - x0) < p else DIM)
+    c.picture(plane(WHITE), int(x0 + (x1 - x0 - 13) * p), 14)
     # when
     if status == "cancelled":
         big, small, color = "Cancelled", "", RED
@@ -245,11 +247,11 @@ def tracked(c, t, d, logos):
         small = f"leaves in {span(away)}" if away < 86400 else time.strftime("leaves %a, %b %-d", time.localtime(d["departs"]))
     else:
         big, small, color = (d.get("day") or "Soon").capitalize(), "", WHITE
-    img = logos.fit(d["logo"], 28, 26) if d.get("logo") else None
-    x = 34 if img else 2
-    c.picture(img, 1, 27, 29, 26)
-    c.text(x, 41, big, _big(big, W - x - 2, BIG, MEDIUM), color)
-    c.text(x, 51, small, SMALL_LIGHT, SOFT, room=W - x)
+    img = logos.fit(d["logo"], 28, 25) if d.get("logo") else None
+    x = 34 if img else M
+    c.picture(img, M, 26, 28, 25)
+    c.text(x, 41, big, _big(big, W - M - x, BIG, MEDIUM), color)
+    c.text(x, 50, small, SMALL_LIGHT, SOFT, room=W - M - x)
     # last line: what matters now, one thing after the other when it doesn't fit
     there, notes = part is not None or status == "landed", []
     if (d.get("late") or 0) >= 10:
@@ -264,16 +266,16 @@ def tracked(c, t, d, logos):
         notes.append((f"{d['alt']:,} ft", SOFT))
     pages, line, w = [], [], 0
     for n in notes or [(f"{d['from']['city']} to {d['to']['city']}", SOFT)]:
-        if line and w + width(n[0], SMALL) > W - 4:
+        if line and w + width(n[0], SMALL) > W - 2 * M:
             pages.append(line)
             line, w = [], 0
         line.append(n)
         w += width(n[0], SMALL) + 8
     pages.append(line)
     c.moving = len(pages) > 1
-    x = 2
+    x = M
     for text, color in pages[int(t / 3.5) % len(pages)]:
-        x += c.text(x, 62, text, SMALL, color, room=W - 4) + 8
+        x += c.text(x, LAST, text, SMALL, color, room=W - 2 * M) + 8
 
 
 # ---- the airport ---------------------------------------------------------------------------------
@@ -300,22 +302,22 @@ def _rows(c, t, rows, pages, every):
         y = 20 + i * 10
         right, color = pages[page](r)
         title = r["title"].upper()
-        room = (W - 2 - 5 * 8 - 5) // 5     # the same place for every page, so the titles stand still
+        room = (W - 2 * M - 5 * 8 - 4) // 5     # the same place for every page, so the titles stand still
         if len(title) > room:
             whole = title[:room + 1].rsplit(" ", 1)[0]      # rather stop at a word than in the middle of one
             title = (whole if len(whole) >= 8 else title[:room]).rstrip(" :-,&/")
-        c.text(1, y, _flap(title, t, i), MONO, WHITE)
-        c.text(W - 1, y, _flap((right or "")[:9], since, i), MONO, color, "r")
+        c.text(M, y, _flap(title, t, i), MONO, WHITE)
+        c.text(W - M, y, _flap((right or "")[:9], since, i), MONO, color, "r")
 
 
 def airport(c, t, d, logos):
     """The board in the hall of the airport."""
     into = d["side"] == "in"
-    c.d.rectangle((0, 0, W, 11), fill=(0, 40, 120))
-    x = 2 + c.text(2, 9, d.get("code") or "", SMALL, AMBER) + 4
+    c.d.rectangle((M, M, W - M - 1, M + 10), fill=(0, 40, 120))
+    x = M + 2 + c.text(M + 2, M + 9, d.get("code") or "", SMALL, AMBER) + 4
     name = "ARRIVALS" if into else "DEPARTURES"
-    c.text(x, 9, name, _big(name, TOP - x, SMALL, MONO), WHITE)
-    c.corner = (0, 40, 120)
+    c.text(x, M + 9, name, _big(name, TOP - 2 - x, SMALL, MONO), WHITE)
+    c.corner, c.inset = (0, 40, 120), (2, 1)
     color = lambda r: STATUS.get(r["status"], WHITE)
     pages = [lambda r: (r.get("soon") or r["when"], AMBER), lambda r: (r["status"], color(r)), lambda r: (r.get("flight"), SKY)]
     if not into and any(r.get("gate") for r in d["rows"]):
@@ -364,13 +366,13 @@ def _weather(c, kind, cx, cy, t):
 def home(c, t, d, logos):
     """Clock and weather, for a quiet sky."""
     lt = time.localtime(d.get("now") or time.time())
-    c.text(2, 29, time.strftime("%I:%M", lt).lstrip("0"), HUGE, WHITE)
+    c.text(M, 29, time.strftime("%I:%M", lt).lstrip("0"), HUGE, WHITE)
     sky = d.get("sky") or ""
     if d.get("temp") is not None:
-        _weather(c, SKYLINE.get(sky, "cloud"), W - 20, 17, t)
-        w = c.text(2, 46, f"{round(d['temp'])}\u00b0", MEDIUM, WHITE)
-        c.text(2 + w + 5, 46, SKY_WORDS.get(sky, sky.replace("-", " ").capitalize()), SMALL_LIGHT, SOFT, room=W - w - 9)
-    c.text(2, 60, time.strftime("%A, %b %-d", lt), SMALL, AMBER)
+        _weather(c, SKYLINE.get(sky, "cloud"), W - 18 - M, 17 + M, t)
+        w = c.text(M, 46, f"{round(d['temp'])}\u00b0", MEDIUM, WHITE)
+        c.text(M + w + 5, 46, SKY_WORDS.get(sky, sky.replace("-", " ").capitalize()), SMALL_LIGHT, SOFT, room=W - w - 5 - 2 * M)
+    c.text(M, LAST, time.strftime("%A, %b %-d", lt), SMALL, AMBER, room=W - 2 * M)
 
 
 def setup(c, t, d, logos):
@@ -395,6 +397,6 @@ def draw(name, c, t, d, logos):
         ALL[name](c, t, d, logos)
     if name in ("home", "setup") or not c.clock:
         return
-    text, x, y = clock(d.get("now") or time.time())[:-3], W - 1 - c.inset, 9 + c.inset
+    text, x, y = clock(d.get("now") or time.time())[:-3], W - M - c.inset[0], FIRST + c.inset[1]
     c.d.rectangle((x - width(text, SMALL) - 2, y - 8, x, y), fill=c.corner)
     c.text(x, y, text, SMALL, WHITE, "r")
