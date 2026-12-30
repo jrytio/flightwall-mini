@@ -12,12 +12,12 @@ from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, R
 M = 2                                   # the margin: nothing but a flash or the lights comes closer to the edge than this many pixels
 FIRST, LAST = M + 8, H - M - 2          # the baselines of the first and the last line; below it there is room for the tail of a g
 TOP = W - M - width("12:59", SMALL) - 5     # how far the first line may go: the time is in the upper right corner of every screen
-COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 AWAY = (255, 80, 0)                     # deeper than the amber of the words next to it
 
 
 def compass_word(deg):
-    return COMPASS[int((deg + 11.25) % 360 // 22.5)]
+    return COMPASS[int((deg + 22.5) % 360 // 45)]
 
 
 def clock(at):
