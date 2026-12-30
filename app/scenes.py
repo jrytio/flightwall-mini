@@ -76,31 +76,37 @@ def _closer(d):
     return 0 if abs(toward) < 0.17 else 1 if toward > 0 else -1      # within 10 degrees of square to us
 
 
+def _trend(c, right, y, up, color):
+    """The small triangle in front of a number: up when the number grows, down when it shrinks. Nothing when it stays about the same."""
+    cx, tip = right - 5, 2 if up else -2
+    c.d.polygon([(cx - 2, y - 4 + tip // 2), (cx + 2, y - 4 + tip // 2), (cx, y - 4 - tip // 2)], fill=color)
+
+
 def _flies(c, y, d, color=AMBER, x=M, right=W - M):
-    """Last line for a plane: where it is from here, a dot that says whether it comes closer (green) or goes away (orange), and how high.
-    No arrow: everybody takes one for the way it flies."""
+    """Last line for a plane: where it is from here and how high. In front of both numbers the same small triangle says which way they go: the miles
+    down in green when it comes closer, up in orange when it goes away. It belongs to the number and only knows up and down: everybody takes an arrow in
+    eight directions for the way it flies."""
     high = "" if d.get("alt") is None else height(d["alt"])
     where = [] if d.get("bearing") is None else ["Overhead"] if d["miles"] < 0.5 else [DIRECTIONS[int((d["bearing"] + 22.5) % 360 // 45)], f"{d['miles']:.0f}mi"]
-    dot, gap = 5, 3
-    long = lambda name: sum(width(w, name) for w in where) + (gap + dot + (gap if len(where) > 1 else 0) if where else 0)
+    long = lambda name: sum(width(w, name) for w in where) + (11 if len(where) > 1 else 0)      # 11: a gap and the triangle
     # the long names next to a height in feet: first the "ft" goes, then the bold letters
     tries = [(name, text) for name, text in ((SMALL, high), (SMALL, high.removesuffix(" ft")), (SMALL_LIGHT, high.removesuffix(" ft"))) if long(name) + 5 + width(text, SMALL_LIGHT) <= right - x]
     name, high = tries[0] if tries else (SMALL_LIGHT, "")
     end = x
     if where:
-        end += c.text(x, y, where[0], name, color) + gap
-        c.d.ellipse((end, y - 6, end + dot - 1, y - 6 + dot - 1), fill={1: GREEN, 0: SOFT, -1: AWAY}[_closer(d)])
-        end += dot
+        end += c.text(x, y, where[0], name, color)
         if len(where) > 1:
-            end += gap + c.text(end + gap, y, where[1], name, color)
+            end += 11
+            if _closer(d):
+                _trend(c, end, y, _closer(d) < 0, GREEN if _closer(d) > 0 else AWAY)
+            end += c.text(end, y, where[1], name, color)
     if not high:
         return
     left = right - width(high, SMALL_LIGHT)
     c.text(right, y, high, SMALL_LIGHT, SOFT, "r")
     climb = d.get("climb") or 0
     if abs(climb) > 250 and left - end > 11:
-        cx, up = left - 5, 2 if climb > 0 else -2
-        c.d.polygon([(cx - 2, y - 4 + up // 2), (cx + 2, y - 4 + up // 2), (cx, y - 4 - up // 2)], fill=GREEN if climb > 0 else AMBER)
+        _trend(c, left, y, climb > 0, GREEN if climb > 0 else AMBER)
 
 
 def _route(c, x, y, d):

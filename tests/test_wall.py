@@ -107,14 +107,20 @@ class Drawing(unittest.TestCase):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
             scenes._flies(c, 60, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want)
 
-    def test_the_dot_says_whether_it_comes_closer(self):
+    def test_a_triangle_says_whether_it_comes_closer(self):
         at = lambda bearing, track: scenes._closer({"bearing": bearing, "track": track})
         self.assertEqual([at(0, 180), at(0, 0), at(0, 90), at(0, 270), at(350, 175), at(10, 355), at(90, 225), at(None, 90), at(90, None)], [1, -1, 0, 0, 1, -1, 1, 0, 0])
         # one that flies straight past: closer, about the same, away, and never back
         seen = [at(math.degrees(math.atan2(x, 5)) % 360, 90) for x in range(-60, 61)]
         self.assertEqual(seen, sorted(seen, reverse=True)); self.assertEqual(set(seen), {1, 0, -1}); self.assertLess(seen.count(0), 4)
-        for track, ink in ((180, scenes.GREEN), (0, scenes.AWAY), (90, scenes.SOFT)):
-            c = Canvas(); scenes._flies(c, 60, {"bearing": 0, "miles": 9, "track": track}); self.assertEqual([k for k in (scenes.GREEN, scenes.AWAY, scenes.SOFT) if k in {x[1] for x in c.img.getcolors()}], [ink])
+        # the miles go down in green, or up in orange. The same shape as in front of the height, and none when the number stays about the same
+        def shape(ink, **d):
+            c = Canvas(); scenes._flies(c, 60, {"bearing": 0, "miles": 9, **d}); on = [(x, y) for y in range(H) for x in range(W) if c.img.getpixel((x, y)) == ink]
+            return on and {(x - min(on)[0], y - min(p[1] for p in on)) for x, y in on}
+        closer, away = shape(scenes.GREEN, track=180), shape(scenes.AWAY, track=0)
+        self.assertEqual([shape(k, track=90) for k in (scenes.GREEN, scenes.AWAY)], [[], []]); self.assertEqual((shape(scenes.AWAY, track=180), shape(scenes.GREEN, track=0)), ([], []))
+        self.assertEqual(away, shape(scenes.GREEN, track=90, alt=9000, climb=900)); self.assertEqual({(x, 2 - y) for x, y in closer}, away)
+        wide = lambda y, on: sum(p[1] == y for p in on); self.assertEqual([wide(y, away) for y in (0, 2)], [1, 5])
 
     def test_nothing_is_said_twice(self):
         with tempfile.TemporaryDirectory() as d:
