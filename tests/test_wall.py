@@ -85,20 +85,18 @@ class Drawing(unittest.TestCase):
                 self.assertFalse([s for s in said if d["reg"] and d["reg"] in s or d.get("callsign") in ("N3VV", "CGYGU") and d["callsign"] in s], (scene, said))
                 self.assertTrue(scene == "rare" or want in said, (scene, said))
 
-    def test_the_arrow_shows_the_way_it_flies(self):
-        for track, word, tip in ((0, "N", (6, 53)), (34, "NE", (10, 53)), (90, "E", (10, 57)), (135, "SE", (10, 61)), (180, "S", (6, 61)), (225, "SW", (2, 61)), (270, "W", (2, 57)), (315, "NW", (2, 53)), (350, "N", (6, 53)), (359.9, "N", (6, 53))):
+    def test_the_last_line_says_where_it_is(self):
+        for d, want in (({"bearing": 315, "miles": 14.2}, ["NW - 14mi"]), ({"bearing": 0, "miles": 1}, ["N - 1mi"]), ({"bearing": 359.9, "miles": 120.6}, ["N - 121mi"]), ({"bearing": 90, "miles": .3}, ["Overhead"]), ({"track": 180}, [])):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
-            scenes._flies(c, 61, {"track": track, "alt": 38000}); self.assertEqual(said, ["Flying " + word, "38,000 ft"])
-            ink = [(x, y) for x in range(12) for y in range(50, 64) if c.img.getpixel((x, y)) == scenes.AMBER]
-            self.assertIn(tip, ink); back = (12 - tip[0], 114 - tip[1]); near = lambda p: sum(abs(x - p[0]) < 3 and abs(y - p[1]) < 3 for x, y in ink); self.assertGreater(near(tip), near(back), track)
+            scenes._flies(c, 61, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want + ["38,000 ft"])
 
     def test_the_last_line_never_runs_together(self):
         for x, right in ((2, W - 1), (5, W - 5)):
-            for track in range(0, 360, 45):
+            for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, 200)] + [(0, .2)]:
                 for alt in (900, 9400, 38000, 45000):
-                    c = Canvas(); scenes._flies(c, 61, {"alt": alt, "track": track, "climb": -900}, scenes.SKY, x, right)
+                    c = Canvas(); scenes._flies(c, 61, {"alt": alt, "bearing": bearing, "miles": miles, "climb": -900}, scenes.SKY, x, right)
                     at = lambda ink: [i for i in range(W) if any(c.img.getpixel((i, y)) == ink for y in range(48, H))]
-                    self.assertGreaterEqual(min(at(scenes.SOFT) + at(scenes.AMBER)) - max(at(scenes.SKY)), 3, (x, track, alt))
+                    self.assertGreaterEqual(min(at(scenes.SOFT) + at(scenes.AMBER)) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
     def test_where_to_look(self):
         self.assertEqual([scenes._look(d) for d in ({"bearing": 180, "miles": 2.2}, {"bearing": 10, "miles": 0.3}, {})], ["Look S, 2 mi away", "Right above you", None])

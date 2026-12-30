@@ -183,14 +183,6 @@ class Canvas:
             img = img.crop((0, 0, max(1, int(img.width * part)), img.height))
         self.img.paste(img, (left, up), img.getchannel("A"))
 
-    def arrow(self, cx, cy, step, color=AMBER, r=4):
-        """An arrow in one of eight directions, clockwise from straight up."""
-        dx, dy = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))[step % 8]
-        tip = (cx + dx * r, cy + dy * r)
-        self.d.line(((cx - dx * r, cy - dy * r), tip), fill=color)
-        for ex, ey in ((-dx, 0), (0, -dy)) if dx and dy else ((-dx - dy, -dy - dx), (-dx + dy, -dy + dx)):
-            self.d.line((tip, (tip[0] + ex * (r if dx and dy else r - 1), tip[1] + ey * (r if dx and dy else r - 1))), fill=color)
-
     def frame(self, i, color):
         """A line all around, i pixels from the edge."""
         self.d.rectangle((i, i, W - 1 - i, H - 1 - i), outline=color)

@@ -65,11 +65,10 @@ def _nearest(d):
 
 
 def _flies(c, y, d, color=AMBER, x=M, right=W - M):
-    """Last line for a plane: which way it flies and how high."""
+    """Last line for a plane: where it is from here and how high. No arrow: everybody takes one for the way it flies."""
     end = x
-    if d.get("track") is not None:
-        c.arrow(x + 4, y - 4, round(d["track"] / 45), color)
-        end = x + 13 + c.text(x + 13, y, f"Flying {compass_word(d['track'])}", SMALL, color)
+    if d.get("bearing") is not None:
+        end = x + c.text(x, y, "Overhead" if d["miles"] < 0.5 else f"{compass_word(d['bearing'])} - {d['miles']:.0f}mi", SMALL, color)
     if d.get("alt") is None:
         return
     text = f"{d['alt']:,} ft"
