@@ -39,7 +39,7 @@ In turn, in the order you drag them into, each for as long as you like:
 | ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key (has a free monthly allowance) |
 | Followed flights: when they leave, where they are, when they land | a flight number, or the Flighty app on a Mac |
 | Picking someone up: when to leave for the airport | the same |
-| Clock and weather | Home Assistant, for the weather |
+| Clock and weather, while there are no planes to show | Home Assistant, for the weather |
 
 And news that jumps the line: a plane comes over, a rare or military plane, somebody you know flies by.
 After it the wall goes back to the screen it interrupted, for the time it had left.

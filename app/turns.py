@@ -3,7 +3,8 @@ News jumps the line; afterwards the screen it pushed aside comes back and the li
 import time
 from dataclasses import dataclass, field
 
-TURNS = ["coming", "overhead", "airport", "tracked", "pickup", "home"]
+TURNS = ["coming", "overhead", "airport", "tracked", "pickup"]
+QUIET = "home"                          # the clock and the weather: only in the line while there are no planes to show
 NEWS = ["favorite", "new_plane", "rare", "friend_overhead"]
 MOST = {"pickup": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news

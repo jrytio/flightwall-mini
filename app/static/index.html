@@ -131,7 +131,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 <main>
 <section id="s-screens">
   <h2>Speed</h2><div class="list" id="speed"></div>
-  <h2>In turn</h2><p class="note">Drag to change the order. Screens with nothing to show are skipped.</p><div class="list" id="turns"></div>
+  <h2>In turn</h2><p class="note">Drag to change the order. Screens with nothing to show are skipped. While there are no planes to show, the clock and weather take a turn.</p><div class="list" id="turns"></div>
   <h2>Jumps the line</h2><p class="note">Comes up the moment it happens. Then the wall goes on where it was.</p><div class="list" id="news"></div>
 </section>
 
@@ -228,14 +228,13 @@ const TURNS={
   overhead:["Planes",()=>live("overhead")?many(live("overhead"),"plane")+" pass your filters"+(st.live.fits<live("overhead")?`, ${st.live.fits} fit in a round`:""):"None right now"],
   airport:["Airport board",()=>`Arrivals and departures at ${st.airport.code}`],
   tracked:["Followed flights",()=>live("tracked")?many(live("tracked"),"flight"):"Nobody is flying"],
-  pickup:["Picking someone up",()=>"Jumps the line when it's time to leave"],
-  home:["Clock and weather",()=>"Always there"]};
+  pickup:["Picking someone up",()=>"Jumps the line when it's time to leave"]};
 const NEWS={
   favorite:["Favorite alert",()=>st.settings.favorites.length?"Flashes for "+st.settings.favorites.join(", "):"Pick your favorites in Settings"],
   new_plane:["A plane comes over",()=>"One that passes your filters comes into view"],
   rare:["Neat and rare planes",()=>"A neat one in view, military, emergencies, a type never seen here"],
   friend_overhead:["Someone you know overhead",()=>"When a flight you follow passes by"]};
-const LABEL={...Object.fromEntries(Object.entries({...TURNS,...NEWS}).map(([k,[n]])=>[k,n])),setup:"Wi-Fi setup",blank:"Nothing to show"};
+const LABEL={home:"Clock and weather",...Object.fromEntries(Object.entries({...TURNS,...NEWS}).map(([k,[n]])=>[k,n])),setup:"Wi-Fi setup",blank:"Nothing to show"};
 const parts={};
 for(const [box,list] of [["turns",TURNS],["news",NEWS]])for(const [k,[n,note]] of Object.entries(list)){
   const out=el("span"), sw=el("input",{type:"checkbox",className:"switch",id:"sw-"+k,"aria-label":n,onchange:()=>save({show:{[k]:sw.checked}},true)});

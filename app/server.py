@@ -19,7 +19,7 @@ from .draw import H, W, Canvas, rgb565
 from .logos import Logos
 from .sources import Sources, State, Store
 from .times import is_off
-from .turns import MOST, NEWS, STALE, TURNS, Line, Screen, order
+from .turns import MOST, NEWS, QUIET, STALE, TURNS, Line, Screen, order
 from .watch import KINDS, NEAT, WAYS, names
 
 DATA = os.environ.get("WALL_DATA", "/data")
@@ -85,9 +85,11 @@ class Wall:
     def screens(self, key, stay=None):
         """What there is to show right now of one kind."""
         s, now, stay = self.state, time.time(), stay or self.settings["stay"]
+        one = lambda id, data, seconds=stay: Screen(key, id, data, seconds)
+        if key == QUIET:
+            return [] if self.screens("overhead") or self.screens("coming") else [one("", self.weather())]
         if not self.settings["show"][key]:
             return []
-        one = lambda id, data, seconds=stay: Screen(key, id, data, seconds)
         person = lambda p: f"{p['who']} {p['number']} {p['day']}"
         if key == "overhead":
             return [one(p["hex"], p) for p in s.planes if not p.get("coming")]
@@ -109,7 +111,7 @@ class Wall:
                     every = max(3.5, stay / turns)
                     out.append(one(side, {"side": side, "every": every}, every * turns))
             return out
-        return [one("", self.weather())]
+        return []
 
     def fit(self):
         """What goes into one round, so that it takes no longer than asked for: (seconds a screen stays, how many of each kind).
@@ -117,9 +119,9 @@ class Wall:
         want, whole = self.settings["stay"], self.settings["round"]
         planes = len(self.screens("overhead"))
         for one, least in ((False, 8), (True, 5)):
-            most = {k: 1 if one else MOST.get(k, 2) for k in TURNS}
+            most = {k: 1 if one else MOST.get(k, 2) for k in TURNS + [QUIET]}
             for stay in range(want, min(want, least) - 1, -1):
-                left = whole - sum(s.seconds for k in TURNS if k != "overhead" for s in self.screens(k, stay)[:most[k]])
+                left = whole - sum(s.seconds for k in TURNS + [QUIET] if k != "overhead" for s in self.screens(k, stay)[:most[k]])
                 if left >= (stay if planes else 0):
                     return stay, {**most, "overhead": min(planes, int(left // stay))}
         return stay, {**most, "overhead": min(planes, 1)}
@@ -127,11 +129,11 @@ class Wall:
     def round(self):
         """How long it takes until everything had its turn, in seconds."""
         stay, most = self.fit()
-        return round(sum(s.seconds for k in TURNS for s in self.screens(k, stay)[:most[k]]))
+        return round(sum(s.seconds for k in TURNS + [QUIET] for s in self.screens(k, stay)[:most[k]]))
 
     def valid(self, s):
         """Whether this screen still has something to say."""
-        return any(x.same(s) for x in self.screens(s.key)) if s.key in TURNS else False
+        return any(x.same(s) for x in self.screens(s.key)) if s.key in TURNS + [QUIET] else False
 
     def news(self, now):
         """The next news to show, once what is too old or already up is gone."""
@@ -166,7 +168,7 @@ class Wall:
         if held and self.valid(held):
             return held
         stay, most = self.fit()
-        return self.line.next(self.settings["order"], lambda k: self.screens(k, stay)[:most[k]] if k == "overhead" else self.screens(k, stay), most) or Screen("blank", seconds=3)
+        return self.line.next(self.settings["order"] + [QUIET], lambda k: self.screens(k, stay)[:most[k]] if k == "overhead" else self.screens(k, stay), most) or Screen("blank", seconds=3)
 
     def aside(self, s, now):
         """Something more urgent comes in. Keep what was on for afterwards, with the time it had left."""
@@ -223,6 +225,8 @@ class Wall:
 
     async def step(self):
         now, on = time.time(), self.now
+        if on and on.kind == "live" and on.key == QUIET and not self.off() and not self.valid(on):
+            on.until = now          # there is a plane: the clock makes way at once
         news = self.news(now)
         jump = on and now < on.until and (on.kind == "live" and (news or self.queue) or news and news[0] == "favorite" and on.key != "favorite")
         if not on or now >= on.until or jump:

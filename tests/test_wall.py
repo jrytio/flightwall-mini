@@ -13,6 +13,7 @@ from app.turns import NEWS, TURNS, Line, Screen, order
 BOS = {"code": "BOS", "city": "Boston", "lat": 42.3643, "lon": -71.0052}
 JFK = {"code": "JFK", "city": "New York", "lat": 40.6398, "lon": -73.7789}
 LHR = {"code": "LHR", "city": "London", "lat": 51.4706, "lon": -0.4619}
+ANN = {"who": "Ann", "number": "DL9", "day": "TODAY", "sort": 0, "part": .5, "from": {"code": "JFK", "city": "New York"}, "to": {"code": "BOS", "city": "Boston"}}      # a followed flight, always there
 RARE = {"why": "Rare plane overhead", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
 
 
@@ -407,14 +408,14 @@ class AtTheAirport(unittest.TestCase):
 
 class InTurn(unittest.TestCase):
     def test_order(self):
-        self.assertEqual(order(["home", "nope", "tracked", "home"]), ["home", "tracked", "coming", "overhead", "airport", "pickup"]); self.assertEqual(order("x"), TURNS)
+        self.assertEqual(order(["home", "pickup", "nope", "tracked", "pickup"]), ["pickup", "tracked", "coming", "overhead", "airport"]); self.assertEqual(order("x"), TURNS)
 
     def test_the_line_goes_round_and_nobody_waits_twice(self):
         have = {"overhead": "abc", "home": "h", "pickup": "1234"}
         items = lambda k: [Screen(k, x) for x in have.get(k, "")]
-        line = Line(); self.assertEqual("".join(line.next(TURNS, items).id for _ in range(12)), "ab123hca412h")
-        have.clear(); self.assertIsNone(line.next(TURNS, items))
-        have["home"] = "h"; self.assertEqual([line.next(TURNS, items).key for _ in range(3)], ["home"] * 3)
+        line = Line(); self.assertEqual("".join(line.next(TURNS + ["home"], items).id for _ in range(12)), "ab123hca412h")
+        have.clear(); self.assertIsNone(line.next(TURNS + ["home"], items))
+        have["home"] = "h"; self.assertEqual([line.next(TURNS + ["home"], items).key for _ in range(3)], ["home"] * 3)
 
     def wall(self, d, **settings):
         old, server.DATA = server.DATA, d
@@ -440,25 +441,35 @@ class InTurn(unittest.TestCase):
 
     def test_news_jumps_the_line_and_the_line_goes_on(self):
         with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, order=["home", "overhead"], stay=20, show={"airport": False})
+            w, go = self.wall(d, order=["tracked", "overhead"], stay=20, show={"airport": False})
             plane = lambda h: {"hex": h, "miles": 2, "bearing": 10, "type_name": "Boeing"}
-            w.state.planes = [plane("a"), plane("b")]
-            self.assertEqual(w.settings["order"][:3], ["home", "overhead", "coming"]); self.assertEqual(w.round(), 60)
-            self.assertEqual(go(28), [("home", "", "l", 20), ("overhead", "a", "l", 8)])
+            w.state.planes, w.state.people = [plane("a"), plane("b")], [ANN]
+            self.assertEqual(w.settings["order"][:3], ["tracked", "overhead", "coming"]); self.assertEqual(w.round(), 60)
+            self.assertEqual(go(28), [("tracked", "Ann DL9 TODAY", "l", 20), ("overhead", "a", "l", 8)])
             w.state.alert("rare", RARE, 9); w.state.alert("favorite", plane("a"), 12); began = w.now.began
             self.assertEqual(go(21 + 12 + 5), [("favorite", "a", "n", 12), ("rare", "", "n", 9), ("overhead", "a", "l", 12), ("overhead", "b", "l", 5)])
             # what went on under the news has the time it had left, and goes on at the same place
             self.assertEqual(began, 1e6 + 20)
             # a favorite also cuts into other news, which then comes back; a screen that lost its subject doesn't
             w.state.alert("rare", RARE, 9); go(4); w.state.alert("favorite", plane("a"), 12); w.state.planes = [plane("a")]
-            self.assertEqual(go(12 + 5 + 2), [("favorite", "a", "n", 12), ("rare", "", "n", 5), ("home", "", "l", 2)])
+            self.assertEqual(go(12 + 5 + 2), [("favorite", "a", "n", 12), ("rare", "", "n", 5), ("tracked", "Ann DL9 TODAY", "l", 2)])
+
+    def test_the_clock_only_when_there_are_no_planes(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d, stay=10, show={"airport": False, "home": False}); plane = lambda h, **k: {"hex": h, "miles": 2, "bearing": 10, "type_name": "Boeing", **k}
+            self.assertEqual(go(30), [("home", "", "l", 30)])                                # nothing else: it stays, whatever an old switch said
+            w.state.planes = [plane("a"), plane("b")]; self.assertEqual(go(40), [("overhead", "a", "l", 10), ("overhead", "b", "l", 10)] * 2)      # it makes way at once
+            w.state.planes = []; seen = go(20); self.assertEqual(seen[-1][0], "home")
+            w.state.planes = [plane("c", coming=w.clock + 300, nearest={"at": w.clock + 400, "miles": 9, "bearing": 90})]; self.assertEqual({x[0] for x in go(30)}, {"coming"})
+            w.state.planes, w.state.people = [], [ANN]; go(10); self.assertEqual({x[0] for x in go(40)}, {"tracked", "home"})      # with a friend in the air they take turns
 
     def test_a_round_never_takes_longer_than_asked(self):
         with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, order=["overhead", "home"], stay=15, round=60, show={"airport": False})
+            w, go = self.wall(d, order=["overhead", "tracked"], stay=15, round=60, show={"airport": False})
             w.state.planes = [{"hex": str(i), "miles": 2, "bearing": 10, "type_name": "Boeing"} for i in range(40)]
+            w.state.people = [ANN]
             self.assertEqual((w.fit()[0], w.fit()[1]["overhead"], w.round()), (15, 3, 60))
-            self.assertEqual([x[:2] for x in go(119)], [("overhead", "0"), ("overhead", "1"), ("overhead", "2"), ("home", "")] * 2)      # the first ones, not whoever waited longest
+            self.assertEqual([x[:2] for x in go(119)], [("overhead", "0"), ("overhead", "1"), ("overhead", "2"), ("tracked", "Ann DL9 TODAY")] * 2)      # the first ones, not whoever waited longest
             w.settings["round"] = 180; self.assertEqual((w.fit()[1]["overhead"], w.round()), (11, 180))
             w.state.planes = w.state.planes[:2]; self.assertEqual(w.round(), 45)                       # few planes: a short round, nobody comes twice
             # so many other screens that they fill the round by themselves
@@ -477,7 +488,7 @@ class InTurn(unittest.TestCase):
             w.state.alert("new_plane", {**a, "hex": "gone"}, 15); w.state.alerts.append(("rare", RARE, 9, w.clock - 61)); go(1); self.assertEqual((w.now.kind, w.state.alerts), ("live", []))
             b = {**a, "hex": "b"}; w.state.planes.append(b); w.state.alert("new_plane", b, 15); w.state.alert("new_plane", a, 15)
             self.assertEqual(go(16)[0], ("new_plane", "b", "n", 15)); self.assertEqual(w.now.id, "a")
-            w.settings["show"]["overhead"] = False; w.settled(); go(1); self.assertEqual(w.now.key, "blank")
+            w.settings["show"]["overhead"] = False; w.settled(); go(1); self.assertEqual(w.now.key, "home")
 
     def test_the_wall_is_off_at_set_hours(self):
         with tempfile.TemporaryDirectory() as d:
@@ -539,8 +550,8 @@ class InTurn(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             w, go = self.wall(d, order=["santa", "playing", "home", "board", "overhead"], show=show, stay=25, brightness=40, **gone)
             w.cfg.update({k: {"url": "http://nowhere", "key": "x"} for k in ("tautulli", "sonarr", "radarr", "stories")})
-            self.assertEqual(w.settings["order"], ["home", "overhead", "coming", "airport", "tracked", "pickup"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
-            self.assertEqual((w.settings["show"]["home"], w.settings["stay"], w.light()), (False, 25, 40)); self.assertFalse(set(gone) & set(w.settings))
+            self.assertEqual(w.settings["order"], ["overhead", "coming", "airport", "tracked", "pickup"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
+            self.assertEqual(("home" in w.settings["show"], w.settings["stay"], w.light()), (False, 25, 40)); self.assertFalse(set(gone) & set(w.settings))
             go(1); json.dumps(w.status())
             async def run():
                 old, server.wall = server.wall, w
@@ -589,10 +600,11 @@ class InTurn(unittest.TestCase):
 
     def test_an_example_doesnt_cost_the_line_its_place(self):
         with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, order=["home", "airport"], stay=10)
+            w, go = self.wall(d, order=["tracked", "airport"], stay=10)
             w.state.airport = {"in": [{"title": "A", "when": "1:00P", "status": "LANDED"}], "out": [{"title": "B", "when": "1:00P", "status": "ON TIME", "gate": "GATE 1"}]}
+            w.state.people = [ANN]; w.state.planes = [{"hex": "a", "miles": 1, "bearing": 1}]; w.settings["show"]["overhead"] = True
             go(3); w.queue = samples.make("favorite")
-            self.assertEqual(go(9 + 7 + 10.5 + 14), [("favorite", "", "s", 9), ("home", "", "l", 7), ("airport", "in", "l", 10.5), ("airport", "out", "l", 14)])
+            self.assertEqual(go(9 + 7 + 10.5 + 14), [("favorite", "", "s", 9), ("tracked", "Ann DL9 TODAY", "l", 7), ("airport", "in", "l", 10.5), ("airport", "out", "l", 14)])
             w.settings["stay"] = 60; self.assertEqual([(s.seconds, round(s.data["every"], 1)) for s in w.screens("airport")], [(60, 6.7), (60, 7.5)])
 
 
