@@ -1,4 +1,4 @@
-# Made by tools/types.py from https://github.com/vradarserver/standing-data (CC0): engines, kind of engine, kind of craft, weight, A for engines at the tail
+# Made by tools/type_list.py from https://github.com/vradarserver/standing-data (CC0): engines, kind of engine, kind of craft, weight, A for engines at the tail
 1-LL ROAR
 1-LM SS2
 1ELL A32E A33E A34E ARCE B23E DA36 DLH2 E29E EF2 EFUS FD2E GENI J40E JS3E LAE1 LK7E NXTE PIAE PIT4 PITE PIVE S32E VNTE

@@ -1,5 +1,5 @@
 """Writes app/types.txt: engines and kind of every aircraft type, from the standing data of Virtual Radar Server (CC0).
-   git clone --depth 1 https://github.com/vradarserver/standing-data && python -m tools.types standing-data"""
+   git clone --depth 1 https://github.com/vradarserver/standing-data && python -m tools.type_list standing-data"""
 import csv
 import glob
 import os
@@ -20,7 +20,7 @@ groups = {}
 for code, seen in types.items():
     groups.setdefault(max(sorted(seen), key=seen.get), []).append(code)
 with open(os.path.join(os.path.dirname(__file__), "..", "app", "types.txt"), "w", encoding="utf-8") as f:
-    f.write("# Made by tools/types.py from https://github.com/vradarserver/standing-data (CC0): engines, kind of engine, kind of craft, weight, A for engines at the tail\n")
+    f.write("# Made by tools/type_list.py from https://github.com/vradarserver/standing-data (CC0): engines, kind of engine, kind of craft, weight, A for engines at the tail\n")
     for kind in sorted(groups):
         f.write(" ".join([kind, *sorted(groups[kind])]) + "\n")
 print(len(types), "types,", len(groups), "kinds")
