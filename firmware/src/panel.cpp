@@ -24,12 +24,25 @@ bool panelStart() {
   return panel->begin();
 }
 
-void panelShow(Canvas& c) {
+void panelShow(Canvas& c, const Change* change) {
+  if (change) c.changed = ~0ull;                 // all of it, and all of it again afterwards
   if (!c.changed) return;
   waiting[0] |= c.changed; waiting[1] |= c.changed;
   c.changed = 0;
   // the panel finishes the picture it is on before it switches; don't draw into it until then
   while (millis() - flipped < 12) delay(1);
+  if (change) {
+    static uint8_t rgb[W * 3];
+    int at = change->at(millis());
+    for (int y = 0; y < H; y++) {
+      change->row(c, y, at, rgb);
+      for (int x = 0; x < W; x++) panel->drawPixelRGB888(x, y, rgb[x * 3], rgb[x * 3 + 1], rgb[x * 3 + 2]);
+    }
+    panel->flipDMABuffer();
+    back ^= 1;
+    flipped = millis();
+    return;                                      // both buffers still wait for the plain picture
+  }
   for (int y = 0; y < H; y++) if (waiting[back] >> y & 1) for (int x = 0; x < W; x++) {
     uint16_t p = c.px[y][x];
     uint8_t r = p >> 11, g = p >> 5 & 63, b = p & 31;

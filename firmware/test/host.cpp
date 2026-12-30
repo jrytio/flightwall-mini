@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include "../src/change.h"
 #include "../src/feed.h"
 #include "../src/screens.h"
 #include "../src/trial.h"
@@ -30,6 +31,7 @@ int main(int n, char** a) {
         int used = feed.take(buf + at, got - at);
         if (used < 0) { printf("broken\n"); return 3; }
         assert(used > 0);
+        if (feed.gotChange) { feed.gotChange = false; printf("change%d,%d ", feed.style, feed.styleMs); }
         at += used;
       }
     }
@@ -42,6 +44,23 @@ int main(int n, char** a) {
     }
     save(a[2]);
     printf("%u %u %d %d %s\n", feed.pictures, feed.epoch, feed.zone, feed.light, feed.offer);
+    return 0;
+  }
+  if (n > 3 && !strcmp(a[1], "change")) {        // two pictures on stdin -> what is on the wall after this many milliseconds of a second. A third one: it is asked for in the middle
+    static Canvas old, next;
+    static Change change;
+    int style = atoi(a[2]), ms = atoi(a[3]);
+    uint32_t now = 0xFFFFFF00u;
+    assert(fread(old.px, 1, sizeof old.px, stdin) == sizeof old.px && fread(c.px, 1, sizeof c.px, stdin) == sizeof c.px);
+    change.start(old, style, 1000, now);
+    assert(change.on && !change.ready());
+    change.arrived(now += 40);
+    assert(change.ready() && change.at(now) == 0 && change.at(now + 999) < 256 && change.at(now + 1000) == 256);
+    if (fread(next.px, 1, sizeof next.px, stdin) == sizeof next.px) { change.start(c, style, 1000, now + ms); c = next; change.arrived(now); ms = 0; }
+    for (int y = 0; y < H; y++) { unsigned char out[W * 3]; change.row(c, y, change.at(now + ms), out); fwrite(out, 1, sizeof out, stdout); }
+    change.stop(); change.stop();
+    change.start(c, 9, 1000, now); assert(!change.on);
+    change.start(c, 1, 0, now); assert(!change.on);
     return 0;
   }
   if (n > 2 && !strcmp(a[1], "screens")) {

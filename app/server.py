@@ -12,9 +12,8 @@ import time
 from dataclasses import replace
 
 from aiohttp import WSMsgType, web
-from PIL import Image
 
-from . import airport, feed, samples, scenes
+from . import airport, change, feed, samples, scenes
 from .draw import H, W, Canvas, rgb565
 from .logos import Logos
 from .sources import Sources, State, Store
@@ -30,6 +29,7 @@ DEFAULTS = {
     "radius": 150, "neat": ["A380", "A350", "A340", "787", "777", "747", "Oddities"], "neat_more": [], "ahead": 15,     # neat planes: miles, which, minutes of warning
     "favorites": [],                                                          # types, flight numbers, registrations that raise the alarm
     "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
+    "change": "fade", "alerts": {k: "flash" for k in change.ALERTS},          # how one screen makes way for the next, and how each alert does, see change.py
     "round": 120, "first": "interesting",                                     # seconds in which all has its turn, and which planes when not all fit
     "view": ["NE", "E", "SE"], "see": 25,                                     # what can be seen from the house: which sides, how many miles
     "off": False, "off_from": "23:00", "off_to": "07:00",                     # every day the wall is dark between these
@@ -45,7 +45,8 @@ class Wall:
         self.settings = json.loads(json.dumps(DEFAULTS))
         saved = self.load(self.path, {})
         self.settings["show"].update({k: bool(v) for k, v in (saved.get("show") or {}).items() if k in DEFAULTS["show"]})
-        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds")})
+        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds", "alerts")})
+        self.settings["alerts"].update(alerts(saved.get("alerts")))
         self.settings["kinds"].update({k: bool(v) for k, v in (saved.get("kinds") or {}).items() if k in KINDS})
         if "radius" in saved and "near" not in saved:
             # from before there were filters, when a small radius was the only way to see less
@@ -64,6 +65,7 @@ class Wall:
         self.line = Line()
         self.queue = []            # samples asked for on the page
         self.last = None           # what was drawn: the scene, when it began, its data
+        self.turned, self.style, self.changes = False, "cut", 0      # a new screen comes up, how, and how many did
         self.before = None         # the same of the screen before, which goes on moving until it is out of sight
         self.started, self.drawn = time.monotonic(), 0      # when a picture was last drawn without trouble
 
@@ -162,7 +164,7 @@ class Wall:
             id = d.get("hex") or d.get("id") or ""
             if scene in ("new_plane", "coming", "favorite"):
                 self.line.shown({"new_plane": "overhead", "favorite": "overhead"}.get(scene, scene), id)
-            return Screen(scene, id, d, seconds, "news")
+            return Screen(scene, id, d, seconds, "news", d.get("been", 0))
         held, self.held = self.held, None
         if held and self.valid(held):
             return held
@@ -175,7 +177,7 @@ class Wall:
         if s.kind == "live" and s.key != "blank":
             self.held = rest
         elif s.kind == "news":
-            self.state.alerts.append((s.key, s.data, rest.seconds, now))
+            self.state.alerts.append((s.key, {**s.data, "been": rest.began}, rest.seconds, now))      # it goes on from there, and doesn't flash again
 
     def settled(self):
         """The settings changed: what is on may have been switched off, or stay shorter now."""
@@ -208,7 +210,7 @@ class Wall:
                 print("drawing failed:", self.now and self.now.key, type(e).__name__, e, flush=True)
                 self.now = None
                 await asyncio.sleep(1)
-            await asyncio.sleep(max(0.01, 1 / FPS - (time.monotonic() - t0)))
+            await asyncio.sleep(max(0.01, 1 / (FPS * 2 if self.before else FPS) - (time.monotonic() - t0)))
 
     def still(self):
         """Seconds since a picture was last drawn."""
@@ -219,7 +221,7 @@ class Wall:
 
     def canvas(self, key, began, data):
         c = Canvas()
-        scenes.draw(key, c, time.time() - began, data, self.logos)
+        scenes.draw(key, c, time.time() - began, {**data, "arrives": self.settings["alerts"].get(key)}, self.logos)
         return c
 
     def draw(self, *this):
@@ -241,6 +243,8 @@ class Wall:
                 nxt.came = time.time()
                 nxt.began, nxt.until = nxt.came - nxt.began, nxt.came + nxt.seconds
                 self.before, self.now = self.last, nxt
+                self.style = {"flash": "cut", "push": "push"}.get(self.settings["alerts"].get(nxt.key), self.settings["change"])
+                self.turned = bool(self.before) and self.style != "cut"
             await self.tell()
         s = self.now
         t = time.time() - s.came
@@ -248,20 +252,15 @@ class Wall:
         c = self.canvas(*this)
         img = c.img
         self.last = this
-        if self.before and t < 0.45:
-            old = self.draw(*self.before)
+        lines, rest = c.slides()
+        rest, slides = rgb565(rest), [(l, now - t) for l, t in lines]
+        if self.before and t < change.SECONDS[self.style]:
+            img = change.blend(self.style, self.draw(*self.before), img, t / change.SECONDS[self.style])
         else:
-            old = self.before = None
-        if old:
-            # the new screen pushes the old one up
-            edge = int(H * scenes.ease(t / 0.45))
-            both = Image.new("RGB", (W, H))
-            both.paste(old, (0, -edge))
-            both.paste(img, (0, H - edge))
-            img = both
+            self.before = None
         raw = rgb565(img)
-        lines, rest = ([], img) if old else c.slides()
-        rest, slides = rgb565(rest) if lines else raw, [(l, now - t) for l, t in lines]
+        if self.turned:
+            self.turned, self.changes = False, self.changes + 1
         if raw != self.frame:
             self.frame, self.rest, self.slides = raw, rest, slides
             await self.send(raw)
@@ -331,6 +330,11 @@ class Wall:
                 self.watchers.discard(ws)
 
 
+def alerts(wanted):
+    """What is right about these: how each alert comes in."""
+    return {k: v for k, v in (wanted if isinstance(wanted, dict) else {}).items() if k in change.ALERTS and v in change.ARRIVES}
+
+
 def alike(a, b):
     """The same long lines, and going since the same moment, give or take what nobody sees."""
     return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) < 0.2 for x, y in zip(a, b))
@@ -395,7 +399,7 @@ async def wall_link(request):
         raise web.HTTPBadRequest()
     number = lambda k: int(q[k]) if re.fullmatch(r"-?\d{1,9}", q.get(k, "")) else 0
     link = {"version": q.get("v", "")[:20], "signal": number("rssi"), "since": time.time(), "free": number("heap"), "low": 0, "wake": asyncio.Event()}
-    able = q.get("slides") == "1"                       # firmware before 0.3.0 gets every step of a long line as a picture
+    able, gently, seen = q.get("slides") == "1", q.get("changes") == "1", wall.changes      # firmware before 0.3.0 gets every step of a long line as a picture, and before 0.4.0 every screen just appears
     starts = [STARTS.get(c, c) for c in re.sub(r"[^0-9a-f]", "", q.get("starts", ""))[:24]]
     print(f"wall {name} connected: version {link['version']}, signal {link['signal']}, {number('heap')} bytes free, starts since last time: {', '.join(starts) or 'none'}", flush=True)
     r = web.StreamResponse(headers={"Content-Type": "application/octet-stream"})
@@ -426,6 +430,10 @@ async def wall_link(request):
             now = DARK if wall.off() else wall.frame       # the page goes on showing what would be up
             if able and not wall.off():
                 now = wall.rest
+            if wall.changes != seen:
+                seen = wall.changes
+                if gently and has not in (None, now) and not wall.off():
+                    out += feed.change(wall.style)          # before anything of the new screen
             slides = wall.slides if able and not wall.off() else []
             if not alike(slides, going):
                 out += feed.slides([(s, time.time() - began) for s, began in slides])
@@ -541,8 +549,13 @@ async def settings(request):
         s["neat_more"] = list(dict.fromkeys(re.findall(r"[A-Z0-9]{2,4}", b["neat_more"].upper())))[:30]
     if isinstance(b.get("favorites"), str):
         s["favorites"] = names(b["favorites"])
+    if b.get("change") in change.STYLES:
+        s["change"] = b["change"]
+        if wall.now and wall.now.kind == "live":
+            wall.now.until = 0          # so one sees it right away
     if b.get("first") in ("interesting", "newest"):
         s["first"] = b["first"]
+    s["alerts"].update(alerts(b.get("alerts")))
     if isinstance(b.get("kinds"), dict):
         s["kinds"].update({k: bool(v) for k, v in b["kinds"].items() if k in KINDS})
     for k in ("only_seen",):

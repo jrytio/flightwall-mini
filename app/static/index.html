@@ -131,8 +131,10 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 <main>
 <section id="s-screens">
   <h2>Speed</h2><div class="list" id="speed"></div>
+  <h2>From one screen to the next</h2><div class="list"><div class="pick"><div class="chips" id="change" role="group" aria-label="From one screen to the next"></div><span class="note" id="changeNote" style="margin:0"></span></div></div>
   <h2>In turn</h2><p class="note">Drag to change the order. Screens with nothing to show are skipped. While there are no planes to show, the clock and weather take a turn.</p><div class="list" id="turns"></div>
   <h2>Jumps the line</h2><p class="note">Comes up the moment it happens. Then the wall goes on where it was.</p><div class="list" id="news"></div>
+  <h2>How an alert comes in</h2><p class="note">Flash: the whole wall flashes for three seconds first. Push: it pushes the old screen up and away. Calm: like any other screen.</p><div class="list" id="arrives"></div>
 </section>
 
 <section id="s-flights" hidden>
@@ -227,7 +229,7 @@ const TURNS={
   airport:["Airport board",()=>`Arrivals and departures at ${st.airport.code}`],
   tracked:["Followed flights",()=>live("tracked")?many(live("tracked"),"flight"):"Nobody is flying"]};
 const NEWS={
-  favorite:["Favorite alert",()=>st.settings.favorites.length?"Flashes for "+st.settings.favorites.join(", "):"Pick your favorites in Settings"],
+  favorite:["Favorite alert",()=>st.settings.favorites.length?"For "+st.settings.favorites.join(", "):"Pick your favorites in Settings"],
   new_plane:["A plane comes over",()=>"One that passes your filters comes into view"],
   rare:["Neat and rare planes",()=>"A neat one in view, military, emergencies, a type never seen here"],
   friend_overhead:["Someone you know overhead",()=>"When a flight you follow passes by"]};
@@ -292,6 +294,13 @@ const some=k=>(x,yes)=>save({[k]:yes?[...st.settings[k],x]:st.settings[k].filter
 const setNeat=chips("neat",NEATS.map(n=>[n,n]),some("neat")), setView=chips("view",WAYS.map(n=>[n,n]),some("view")), setKinds=chips("kinds",Object.entries(KINDS),(k,yes)=>save({kinds:{[k]:yes}},true));
 const FIRST={interesting:["Most interesting","Favorites first, then neat planes, military and rare ones, those in view, and the nearest of the rest."],newest:["Newest","Favorites first, then the ones that showed up last."]};
 const setFirst=chips("first",Object.entries(FIRST).map(([k,[n]])=>[k,n]),k=>save({first:k},true));
+const CHANGE={fade:["Fade","Goes dark and comes back with the next screen."],cross:["Crossfade","One screen melts into the next."],dissolve:["Dissolve","Dot by dot, in no order."],cut:["Cut","The next screen is just there."]};
+const ALERTS={favorite:"Favorites",rare:"Neat and rare planes",friend_overhead:"Someone you know"}, setArrives={};
+for(const [k,n] of Object.entries(ALERTS)){
+  $("arrives").append(el("div",{className:"pick"},el("b",{textContent:n}),el("div",{className:"chips",id:"arrives-"+k,role:"group","aria-label":`How this comes in: ${n}`})));
+  setArrives[k]=chips("arrives-"+k,[["flash","Flash"],["push","Push"],["calm","Calm"]],v=>save({alerts:{[k]:v}},true).then(()=>send("POST","/api/show/"+k)).catch(e=>toast(e.message)));
+}
+const setChange=chips("change",Object.entries(CHANGE).map(([k,[n]])=>[k,n]),k=>save({change:k},true));
 $("favorites").onchange=()=>save({favorites:$("favorites").value});
 $("neatMore").onchange=()=>save({neat_more:$("neatMore").value});
 const flips=[["only_seen","Only where you can see them","On the open sides, or right above"]].map(([k,n,note])=>{const i=el("input",{type:"checkbox",className:"switch",id:k,onchange:()=>save({[k]:i.checked},true)});$("planes").append(el("div",{className:"row"},el("label",{className:"t",htmlFor:k},n,el("span",{textContent:note})),i));return [k,i]});
@@ -360,6 +369,8 @@ function update(s){
   parts.round.textContent=`A full round takes about ${s.round<90?Math.round(s.round/5)*5+" seconds":Math.round(s.round/30)/2+" minutes"} right now.`;
   off.checked=on.off; hours.hidden=!on.off; for(const [i,k] of [[offFrom,"off_from"],[offTo,"off_to"]])if(document.activeElement!==i)i.value=on[k];
   offNote.textContent=!on.off?"For the night, or while nobody is home":on.off_from===on.off_to?"Pick two different times":`Every day from ${clock(on.off_from)} to ${clock(on.off_to)}. News and API calls rest too`;
+  setChange(k=>on.change===k); $("changeNote").textContent=CHANGE[on.change][1];
+  for(const k in ALERTS)setArrives[k](v=>on.alerts[k]===v);
   setFirst(k=>on.first===k); $("firstNote").textContent=FIRST[on.first][1]; $("crowd").textContent=s.live.overhead>s.live.fits?`${many(s.live.overhead,"plane")} pass your filters right now, and ${s.live.fits} fit in a round.`:s.live.overhead?`${many(s.live.overhead,"plane")} pass your filters right now, and all of them fit.`:"No plane passes your filters right now.";
   if(document.activeElement!==$("favorites"))$("favorites").value=on.favorites.join(", ");
   setNeat(k=>on.neat.includes(k)); setView(k=>on.view.includes(k)); setKinds(k=>!!on.kinds[k]); for(const [k,i] of flips)i.checked=on[k]; if(document.activeElement!==$("neatMore"))$("neatMore").value=on.neat_more.join(" ");

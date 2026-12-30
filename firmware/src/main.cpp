@@ -4,6 +4,7 @@
 #include <esp_log.h>
 #include <esp_task_wdt.h>
 #include "canvas.h"
+#include "change.h"
 #include "feed.h"
 #include "net.h"
 #include "panel.h"
@@ -23,6 +24,7 @@ enum Why { NEW, ASKED, NO_WIFI, NO_SERVER };
 
 static Canvas canvas;
 static Feed feed(canvas);
+static Change change;
 static Link server;
 static Mode mode;
 static Why why;
@@ -62,7 +64,7 @@ static void enterJoining() {
   mode = JOINING; since = lastTry = millis();
   portalStop();
   WiFi.mode(WIFI_STA);
-  say("Joining Wi-Fi", saved.ssid, "", AMBER);
+  say("Joining Wi-Fi", saved.ssid, "Version " FW_VERSION, AMBER);
   begin(saved.ssid, saved.pass);
 }
 
@@ -79,6 +81,7 @@ static void drawSetup() {
 }
 
 static void enterSetup(Why w) {
+  change.stop();
   server.stop();
   mode = SETUP; why = w; since = lastTry = millis();
   phoneLeft = false;
@@ -185,10 +188,17 @@ static void tellServer() {
 
 static bool openFeed() {
   char path[160];
-  snprintf(path, sizeof path, "/wall?id=%06x&v=%s&rssi=%d&heap=%u&slides=1&starts=%s", wallId(), FW_VERSION, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), storeNote("why").c_str());
+  snprintf(path, sizeof path, "/wall?id=%06x&v=%s&rssi=%d&heap=%u&slides=1&changes=1&starts=%s", wallId(), FW_VERSION, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), storeNote("why").c_str());
   if (netGet(server, saved.server, path, 4000) != 200) { server.stop(); return false; }
   feed.restart(); lastData = millis(); storeNote("why", "");
   return true;
+}
+
+// What came from the server, or this moment of the way there.
+static void show() {
+  if (change.on && !change.ready()) return;      // the new picture is still coming in
+  if (change.ready() && change.at(millis()) >= 256) { change.stop(); canvas.changed = ~0ull; }
+  panelShow(canvas, change.on ? &change : nullptr);
 }
 
 static void runLive() {
@@ -206,24 +216,28 @@ static void runLive() {
       int used = feed.take(buf + at, n - at);
       if (used < 0) { Serial.println("the stream makes no sense, starting over"); server.stop(); return; }
       at += used;
+      if (feed.gotChange) { feed.gotChange = false; if (fromServer) change.start(canvas, feed.style, feed.styleMs, millis()); }
       if (feed.pictures == before) continue;
+      change.arrived(millis());
       if (!fromServer) { fromServer = true; panelLight(feed.light); }
       feed.slide(millis());
-      panelShow(canvas);
+      show();
       if (!saved.proven) { saved.proven = true; storeSave(); }
     }
     if (feed.gotTime) { feed.gotTime = false; clockAt = now; if (fromServer) updateWorks(); }      // comes every 5 seconds
     if (feed.gotLight) { feed.gotLight = false; panelLight(feed.light); }
     if (feed.gotOffer) {
       feed.gotOffer = false;
-      if (updateWanted(feed.offer)) { server.stop(); updateInstall(feed.offer, canvas); lastTry = 0; fromServer = false; return; }
+      if (updateWanted(feed.offer)) { server.stop(); change.stop(); updateInstall(feed.offer, canvas); lastTry = 0; fromServer = false; return; }
     }
     if (now - lastData > 15000) server.stop();
-    if (!n && now - lastTold > 5 * MINUTE) { lastTold = now; tellServer(); }
-    if (fromServer && feed.slide(millis())) panelShow(canvas);       // the long lines go on by themselves
+    if (!n && !change.on && now - lastTold > 5 * MINUTE) { lastTold = now; tellServer(); }
+    if (fromServer && (feed.slide(millis()) || (change.on && !feed.halfway()))) show();       // the long lines and a change of screens go on by themselves
     if (!n) delay(2);
     return;
   }
+
+  if (change.on) { change.stop(); canvas.changed = ~0ull; panelShow(canvas); }      // connecting again needs that memory
 
   // No link: keep the last picture for a moment, then show our own clock.
   if (now - lastData > 12000) {

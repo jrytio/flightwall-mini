@@ -16,7 +16,7 @@ shots = []
 for n in names:
     for scene, d in samples.make(n):
         c = Canvas()
-        scenes.draw(scene, c, 3.0, d, logos)
+        scenes.draw(scene, c, 3.0, {**d, "arrives": "flash" if scene == "favorite" else None}, logos)
         shots.append(c.img)
 k, gap = 5, 12
 cols = 3

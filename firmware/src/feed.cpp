@@ -45,6 +45,7 @@ bool Feed::finish() {
   if (k == 'F') { pictures++; redraw = true; return true; }     // it may have gone over a long line
   if (k == 'T' && length == 8) { epoch = u32(small); zone = (int32_t)u32(small + 4); gotTime = true; }
   if (k == 'L' && length == 1) { light = small[0] > 100 ? 100 : small[0]; gotLight = true; }
+  if (k == 'C' && length == 3) { style = small[0]; styleMs = small[1] | small[2] << 8; gotChange = true; return true; }
   if (k == 'U' && length < sizeof offer) { memcpy(offer, small, length); offer[length] = 0; gotOffer = true; }
   return false;
 }
@@ -76,7 +77,7 @@ bool Feed::readSlides() {
 }
 
 bool Feed::slide(uint32_t now) {
-  if (kind == 'F' || kind == 'S') return false;      // half a picture is in: wait for the rest
+  if (halfway()) return false;      // half a picture is in: wait for the rest
   if (starting) for (int i = 0; i < sliding; i++) slides[i].began = now - slides[i].began;
   bool changed = redraw;
   for (int i = 0; i < sliding; i++) {

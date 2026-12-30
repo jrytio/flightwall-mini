@@ -530,7 +530,7 @@ class InTurn(unittest.TestCase):
         w.draw = drew
         async def ready(data): pass
         w.ready = ready
-        real = time.time
+        real = self.real_time = getattr(self, "real_time", time.time)
         self.addCleanup(setattr, time, "time", real)
         time.time = lambda: w.clock
         def go(seconds, step=.25):
@@ -670,6 +670,77 @@ class InTurn(unittest.TestCase):
                     loop = asyncio.create_task(w.run()); await asyncio.sleep(2.3)      # past the change of screens and the moment it stands still
                     new, before = await asyncio.gather(listen("new&slides=1", 2.5), listen("old", 2.5)); loop.cancel()
                     self.assertEqual((len(new["S"]), before["S"]), (1, [])); self.assertEqual(new["S"][0][0], 1); self.assertLess(new["F"], 4); self.assertGreater(before["F"], 15)
+                server.wall = old
+            asyncio.run(run())
+
+    def test_screens_change_calmly_and_only_alerts_push(self):
+        plane = {**samples.make("overhead")[0][1], "hex": "a1"}; other = {**samples.make("overhead")[1][1], "hex": "b2"}
+        with tempfile.TemporaryDirectory() as d:
+            for style in ("fade", "cross", "dissolve", "cut"):
+                w, go = self.wall(d, change=style); w.state.planes[:] = [plane, other]
+                go(1); self.assertEqual(w.changes, 0)                      # there was nothing before the first one
+                go(20); self.assertEqual((w.style, w.changes), (style, 0 if style == "cut" else 1))
+                w.state.alert("rare", {**other, "why": "Rare plane"}, 8); go(1); self.assertEqual((w.now.key, w.style), ("rare", "cut"))
+                n = w.changes; go(9); self.assertEqual((w.now.key, w.style, w.changes), ("overhead", style, n + (style != "cut")))
+                time.time = self.real_time
+            # halfway through a fade the page is dark, while the wall already has all of the next screen
+            w, go = self.wall(d, change="fade"); w.state.planes[:] = [plane, other]
+            go(5); w.now.until = 0; asyncio.run(w.step()); w.clock += .5; asyncio.run(w.step())
+            self.assertEqual(w.frame, bytes(W * H * 2)); self.assertGreater(len(set(w.rest)), 10)
+            w.clock += .6; asyncio.run(w.step()); self.assertIsNone(w.before); self.assertEqual(w.frame, rgb565(w.canvas(*w.last).img))
+
+    def test_each_alert_comes_in_the_way_the_page_says(self):
+        plane = {**samples.make("overhead")[0][1], "hex": "a1"}
+        news = {"favorite": {**plane, "favorite": "A380"}, "rare": {**plane, "why": "Rare plane"}, "friend_overhead": {**samples.make("friend_overhead")[0][1], "hex": "a1"}}
+        with tempfile.TemporaryDirectory() as d:
+            for key, data in news.items():
+                for way, style in (("flash", "cut"), ("push", "push"), ("calm", "dissolve")):
+                    w, go = self.wall(d, change="dissolve", alerts={key: way, "x": "flash", "rare" if key != "rare" else "favorite": "loud"}); w.state.planes[:] = [plane]
+                    self.assertEqual((w.settings["alerts"][key], len(w.settings["alerts"]), "loud" in w.settings["alerts"].values()), (way, 3, False))
+                    go(3); w.state.alert(key, data, 15); go(2); self.assertEqual((w.now.key, w.style), (key, style))
+                    bright = []
+                    for _ in range(80):
+                        asyncio.run(w.step()); w.clock += .05; bright.append(sum(w.frame[1::2]) > 8192 * 128)
+                    ups = sum(b and not a for a, b in zip(bright, bright[1:]))
+                    self.assertEqual(ups > 0, way == "flash", (key, way)); self.assertLessEqual(ups, 4)
+                    time.time = self.real_time
+        for d in ({"why": "First one ever here", "type_name": "A very long aircraft name that never ends at all"}, {"why": "W" * 40, "type_name": None, "bearing": None}, {"squawk": "7700", "why": "Emergency"}):      # whatever it is called
+            for t in (.1, .5, 3.1, 3.3): scenes.draw("rare", Canvas(), t, {**plane, "arrives": "flash", **d}, w.logos)
+
+    def test_an_alert_that_comes_back_does_not_flash_again(self):
+        plane = {**samples.make("overhead")[0][1], "hex": "a1", "favorite": "A380"}
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d); w.state.planes[:] = [plane]; seen = []; draw = w.canvas
+            w.state.alert("rare", {**plane, "why": "Rare plane"}, 15); go(13); began = w.now.began
+            w.state.alert("favorite", plane, 5); self.assertEqual([x[0] for x in go(5)], ["favorite"])
+            w.canvas = lambda key, began, data: seen.append((key, w.clock - began)) or draw(key, began, data)
+            self.assertEqual(go(4), [("rare", "a1", "n", 4)]); self.assertGreaterEqual(min(t for k, t in seen if k == "rare"), 12.9)
+
+    def test_the_wall_is_told_how_to_change(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        plane = {**samples.make("overhead")[0][1], "hex": "a1"}; other = {**samples.make("overhead")[1][1], "hex": "b2"}
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d); w.state.planes[:] = [plane, other]
+            async def run():
+                old, server.wall = server.wall, w
+                app = server.web.Application(middlewares=[server.guard]); app.add_routes(server.routes)
+                async with TestClient(TestServer(app)) as c:
+                    async def listen(query, seconds):
+                        got = []
+                        async with c.get("/wall?id=" + query) as r:
+                            async def read():
+                                while True:
+                                    k, n = struct.unpack("<cH", await r.content.readexactly(3)); got.append((k.decode(), await r.content.readexactly(n)))
+                            try: await asyncio.wait_for(read(), seconds)
+                            except asyncio.TimeoutError: pass
+                        return got
+                    began, real = w.clock, time.monotonic(); time.time = lambda: began + time.monotonic() - real
+                    loop = asyncio.create_task(w.run()); await asyncio.sleep(1.5)
+                    async def turn(): await asyncio.sleep(.5); w.now.until = 0
+                    new, before, _ = await asyncio.gather(listen("new&slides=1&changes=1", 2), listen("old&slides=1", 2), turn()); loop.cancel()
+                    kinds = "".join(k for k, _ in new)
+                    self.assertEqual([b for k, b in new if k == "C"], [struct.pack("<BH", 1, 1000)]); self.assertRegex(kinds, "F.*CS?F"); self.assertLess(kinds.count("F"), 5)
+                    self.assertNotIn("C", [k for k, _ in before])
                 server.wall = old
             asyncio.run(run())
 
