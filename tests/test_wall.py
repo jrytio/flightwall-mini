@@ -14,7 +14,7 @@ BOS = {"code": "BOS", "city": "Boston", "lat": 42.3643, "lon": -71.0052}
 JFK = {"code": "JFK", "city": "New York", "lat": 40.6398, "lon": -73.7789}
 LHR = {"code": "LHR", "city": "London", "lat": 51.4706, "lon": -0.4619}
 ANN = {"who": "Ann", "number": "DL9", "day": "TODAY", "sort": 0, "part": .5, "from": {"code": "JFK", "city": "New York"}, "to": {"code": "BOS", "city": "Boston"}}      # a followed flight, always there
-RARE = {"why": "Rare plane overhead", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
+RARE = {"why": "Rare plane", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
 
 
 def source(folder, **settings):
@@ -60,7 +60,7 @@ class Drawing(unittest.TestCase):
                 c, said = Canvas(), []; real, roll = c.text, c.scroll
                 c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
                 c.scroll = lambda x, y, room, text, *a, **k: said.append(text) or roll(x, y, room, text, *a, **k)
-                scenes.draw(scene, c, 6, {"why": "Rare plane overhead", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
+                scenes.draw(scene, c, 6, {"why": "Rare plane", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
                 self.assertFalse([s for s in said if d["reg"] and d["reg"] in s or d.get("callsign") in ("N3VV", "CGYGU") and d["callsign"] in s], (scene, said))
                 self.assertTrue(scene == "rare" or want in said, (scene, said))
 

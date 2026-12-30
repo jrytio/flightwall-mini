@@ -414,7 +414,7 @@ class Sources:
         elif p["military"]:
             why = "Military overhead"
         elif p["type"] in planes.SPECIAL:
-            why = "Rare plane overhead"
+            why = "Rare plane"
         elif new_type:
             why = "First one ever here"
         if why and on["rare"] and self.once(("rare", p["hex"], why), 6):
