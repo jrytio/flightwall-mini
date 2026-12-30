@@ -2,6 +2,7 @@
 came up) from a plain dict, so each one can be shown with live data or with samples."""
 import math
 import random
+import re
 import time
 
 import segno
@@ -87,10 +88,17 @@ def _big(text, room, *names):
 
 # ---- planes -----------------------------------------------------------------------------------
 
+def _flight(d):
+    """The number of the flight. A private plane flies under its registration (N123AB), which says nothing to anybody: then nothing."""
+    name = d.get("number") or d.get("callsign") or ""
+    bare = lambda s: (s or "").replace("-", "").upper()
+    return "" if bare(name) == bare(d.get("reg")) or re.fullmatch(r"N[1-9]\d{0,4}[A-Z]{0,2}", name) else name
+
+
 def overhead(c, t, d, logos):
     has_logo = _logo(c, d, logos, 0, 1, 37)
     x, room = 40, W - 40
-    num = d.get("number") or d.get("callsign") or d.get("reg") or ""
+    num = _flight(d) or ("Military" if d.get("military") else "Private")
     c.text(x, 9, num, SMALL, SKY, room=TOP - x)
     name = d.get("type_name") or "Unknown plane"
     routed = d.get("from") and d.get("to")
@@ -99,8 +107,6 @@ def overhead(c, t, d, logos):
         c.scroll(x, 36, room, name, SMALL_LIGHT, SOFT, t)
     else:
         c.scroll(x, 25, room, name, _big(name, room, MEDIUM, SEMI, SMALL), WHITE, t)
-        if d.get("reg") and d["reg"] != num:
-            c.text(x, 36, d["reg"], SMALL_LIGHT, SOFT)
     # one line for what there is to say, taking turns
     say = [(_look(d), AMBER)] if _look(d) else []
     if routed:
@@ -148,9 +154,9 @@ def rare(c, t, d, logos):
     c.text(2, 10, d["why"], _big(d["why"], TOP - 2, SMALL, SMALL_LIGHT), (0, 0, 0) if on else color, room=TOP - 2)
     img = logos.fit(d["logo"], 32, 32) if d.get("logo") and not d.get("military") else None
     c.picture(img or big_plane(color, int(d.get("track") or 45) // 15 * 15, 32), 1, 15, 33, 33)
-    name = d.get("type_name") or d.get("callsign") or "Unknown plane"
+    name = d.get("type_name") or _flight(d) or "Unknown plane"
     c.scroll(38, 29, W - 39, name, _big(name, W - 39, MEDIUM, SEMI), WHITE, t)
-    lines = [" · ".join(x for x in (d.get("airline") or d.get("owner"), d.get("number") or d.get("callsign")) if x)]
+    lines = [" · ".join(x for x in (d.get("airline") or d.get("owner"), _flight(d)) if x) or "Private flight"]
     if d.get("from") and d.get("to"):
         lines.append(f"{d['from']['city']} to {d['to']['city']}")
     if _look(d):

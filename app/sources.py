@@ -239,16 +239,27 @@ class Sources:
         return route
 
     @staticmethod
-    def leg(route, lat, lon, alt=None):
+    def leg(route, lat, lon, alt=None, track=None, climb=0):
         """The part of the route this plane can be on, or None: route lists are often out of date.
-        A low airliner is landing or taking off, so one end of its leg has to be close by."""
+        A low airliner is landing or taking off, so one end of its leg has to be close by.
+        There and back again (LGA-ILM-LGA) is the same line twice: how it climbs near an airport, or else where it heads, tells which."""
+        can = []
         for a, b in route.get("legs") or [[route["from"], route["to"]]]:
             if not on_the_way(a, b, lat, lon):
                 continue
             if alt is not None and alt < 9000 and min(miles(x["lat"], x["lon"], lat, lon) for x in (a, b)) > 45:
                 continue
-            return {**route, "from": a, "to": b}
-        return None
+            can.append((a, b))
+        if not can:
+            return None
+
+        def wrong(ab):
+            near = [miles(x["lat"], x["lon"], lat, lon) < 45 for x in ab]
+            if abs(climb or 0) > 500 and near[0] != near[1]:
+                return 0 if near[0] == (climb > 0) else 360
+            return 0 if track is None else abs((bearing(lat, lon, ab[1]["lat"], ab[1]["lon"]) - track + 180) % 360 - 180)
+        a, b = min(can, key=wrong)
+        return {**route, "from": a, "to": b}
 
     async def sky(self):
         # We ask for everything around the airport and pick what is over the house here,
@@ -278,7 +289,7 @@ class Sources:
                 r = await self.route(callsign)
                 if r:
                     p.update(airline=r["airline"], number=r["number"])
-                    r = self.leg(r, a["lat"], a["lon"], alt)
+                    r = self.leg(r, a["lat"], a["lon"], alt, p["track"], p["climb"])
                     if r:
                         p.update({"from": r["from"], "to": r["to"]})
                 # the timetable of the airport knows better: regional airlines fly under the number of a big one

@@ -43,6 +43,17 @@ class Drawing(unittest.TestCase):
                                 ("tracked", {"who": "Ann", "from": JFK, "to": LHR}), ("tracked", {"who": "Ann", "from": JFK, "to": LHR, "status": "cancelled"})):
                 c = Canvas(); scenes.draw(scene, c, 3, data, L)
 
+    def test_no_registration_on_the_wall(self):
+        for d, want in (({"callsign": "N20689", "reg": "N20689"}, "Private"), ({"callsign": None, "reg": "N1156"}, "Private"), ({"callsign": "N3VV", "reg": None}, "Private"), ({"callsign": "CGYGU", "reg": "C-GYGU"}, "Private"),
+                        ({"military": True, "reg": "01-0015"}, "Military"), ({"callsign": "WUP665", "reg": "N665UP"}, "WUP665"), ({"number": "NK123", "callsign": "NKS123", "reg": "N901NK"}, "NK123")):
+            for scene in ("overhead", "new_plane", "rare"):
+                c, said = Canvas(), []; real, roll = c.text, c.scroll
+                c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
+                c.scroll = lambda x, y, room, text, *a, **k: said.append(text) or roll(x, y, room, text, *a, **k)
+                scenes.draw(scene, c, 6, {"why": "Rare plane overhead", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
+                self.assertFalse([s for s in said if d["reg"] and d["reg"] in s or d.get("callsign") in ("N3VV", "CGYGU") and d["callsign"] in s], (scene, said))
+                self.assertTrue(scene == "rare" or want in said, (scene, said))
+
     def test_the_arrow_shows_the_way_it_flies(self):
         for track, word, tip in ((0, "N", (6, 53)), (34, "NE", (10, 53)), (90, "E", (10, 57)), (135, "SE", (10, 61)), (180, "S", (6, 61)), (225, "SW", (2, 61)), (270, "W", (2, 57)), (315, "NW", (2, 53)), (350, "N", (6, 53)), (359.9, "N", (6, 53))):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
@@ -125,6 +136,15 @@ class Sky(unittest.TestCase):
         r = {"from": TPA, "to": RDU, "legs": [[TPA, RDU], [RDU, BOS]]}
         self.assertEqual(Sources.leg(r, 41.9, -71.3)["from"]["code"], "RDU"); self.assertEqual(Sources.leg(r, 30.0, -81.6)["to"]["code"], "RDU"); self.assertIsNone(Sources.leg(r, 47.6, -122.3))
         far = {"legs": [[TPA, JFK]]}; self.assertIsNone(Sources.leg(far, 42.4, -71.0, 1000)); self.assertIsNotNone(Sources.leg(far, 41.1, -73.3, 12000)); self.assertIsNotNone(Sources.leg(r, 42.4, -71.0, 1000))
+
+    def test_there_and_back_again_shows_the_way_it_flies(self):
+        ILM, LGA = {"code": "ILM", "lat": 34.27, "lon": -77.9}, {"code": "LGA", "lat": 40.78, "lon": -73.87}
+        r = {"from": LGA, "to": ILM, "legs": [[LGA, ILM], [ILM, LGA]]}
+        way = lambda *a: "-".join(Sources.leg(r, *a)[k]["code"] for k in ("from", "to"))
+        self.assertEqual(way(34.67, -77.95, 12750, 357.7, 2000), "ILM-LGA")     # just left, still turning
+        self.assertEqual(way(34.67, -77.6, 8000, 30, -1200), "LGA-ILM")          # coming down, turned away to line up
+        self.assertEqual([way(37.0, -76.3, 34000, t, 0) for t in (30, 210)], ["ILM-LGA", "LGA-ILM"])
+        self.assertEqual(way(37.0, -76.3, 34000), "LGA-ILM")                     # nothing to go by: the first
 
     def test_friend_in_that_plane(self):
         with tempfile.TemporaryDirectory() as d:
