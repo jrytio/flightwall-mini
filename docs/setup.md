@@ -59,7 +59,6 @@ If your apps run in Docker on the same computer, `http://192.168.x.x:PORT` works
 
 | Name | What it does |
 | --- | --- |
-| `bell` | a `binary_sensor` that turns on when somebody rings |
 | `weather` | a `weather` entity, for the clock screen |
 
 **The airport's timetable:** without a key the airport board knows what the free radar sees: landing, landed, taxiing, departed. Cities, gates,

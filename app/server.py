@@ -14,10 +14,9 @@ from dataclasses import replace
 from aiohttp import WSMsgType, web
 from PIL import Image
 
-from . import airport, feed, samples, santa, scenes
+from . import airport, feed, samples, scenes
 from .draw import H, W, Canvas, rgb565
 from .logos import Logos
-from .snow import LASTS, snowfall
 from .sources import Sources, State, Store
 from .times import is_off
 from .turns import MOST, NEWS, STALE, TURNS, Line, Screen, order
@@ -33,11 +32,10 @@ DEFAULTS = {
     "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
     "round": 120, "first": "interesting",                                     # seconds in which all has its turn, and which planes when not all fit
     "view": ["NE", "E", "SE"], "see": 25,                                     # what can be seen from the house: which sides, how many miles
-    "snow": True,                                                             # between the screens, from December to February
-    "lights": True,                                                           # behind Santa's sleigh, or sparkles
     "off": False, "off_from": "23:00", "off_to": "07:00",                     # every day the wall is dark between these
 }
 DARK = bytes(W * H * 2)
+PAGE = os.path.join(os.path.dirname(__file__), "static", "index.html")
 SICK, DEAD = 30, 120            # seconds without a new look at the picture: when we say so, and when we give up
 
 
@@ -91,12 +89,6 @@ class Wall:
             return []
         one = lambda id, data, seconds=stay: Screen(key, id, data, seconds)
         person = lambda p: f"{p['who']} {p['number']} {p['day']}"
-        if key == "santa":
-            d = self.santa()
-            if d and d["phase"] == "done":
-                return [one("morning", {**d, "view": "morning"})]       # Christmas morning: only your house and its lights
-            city = [one("city", {**d, "view": "city"}, 13)] if d and d["phase"] == "there" else []      # as long as he is there
-            return [one("", d), one("globe", {**d, "view": "globe"}, max(stay, 20)), *city] if d else []       # the globe needs a moment for his trip
         if key == "overhead":
             return [one(p["hex"], p) for p in s.planes if not p.get("coming")]
         if key == "coming":
@@ -160,7 +152,7 @@ class Wall:
     def pick(self, now):
         if self.queue:
             scene, d = self.queue.pop(0)
-            return Screen(scene, "", d, 13 if d.get("view") else 9, "sample")
+            return Screen(scene, "", d, 9, "sample")
         if self.off():
             return Screen("home", "", self.weather(), 10)       # for the page only. Nobody is asked anything now, so there is nothing else to tell
         news = self.news(now)
@@ -190,15 +182,6 @@ class Wall:
         if s and s.kind == "live":
             s.until = min(s.until, time.time() + self.settings["stay"]) if self.valid(s) else 0
 
-    def santa(self):
-        d = santa.where(self.cfg["lat"], self.cfg["lon"], time.time())
-        return d and {**d, **self.wishes()}
-
-    def wishes(self):
-        """How Santa should look here."""
-        own = lambda name: (path, os.path.getmtime(path)) if os.path.exists(path := os.path.join(DATA, name)) else None
-        return {"lighthouse": bool(self.cfg.get("lighthouse")), "lights": self.settings["lights"], "house": own("house.png"), "morning": own("house-morning.png")}
-
     def weather(self):
         """The last weather we heard, as long as it still says something about now."""
         w = self.state.weather
@@ -210,9 +193,6 @@ class Wall:
             return next((p for p in self.state.planes if p["hex"] == s.id), s.data)
         if s.key == "airport":
             return {**s.data, "code": self.src.airport.here["code"], "rows": self.state.airport.get(s.id, [])}
-        if s.key == "santa":
-            view = s.id or s.data.get("view")
-            return s.data if view == "city" else {**(self.santa() or s.data), "view": view}
         if s.kind == "live" and s.key != "blank":
             return next((x.data for x in self.screens(s.key) if x.id == s.id), s.data)
         return s.data
@@ -236,9 +216,6 @@ class Wall:
     def well(self):
         return bool(self.drawn) and self.still() < SICK
 
-    def snows(self):
-        return self.settings["snow"] and time.localtime(time.time()).tm_mon in (12, 1, 2)
-
     def draw(self, key, began, data):
         c = Canvas()
         scenes.draw(key, c, time.time() - began, data, self.logos)
@@ -246,13 +223,8 @@ class Wall:
 
     async def step(self):
         now, on = time.time(), self.now
-        d = self.settings["show"]["santa"] and self.santa()
-        if d and d["phase"] == "there" and self.src.once(("santa", d["at"]["city"]), 48):
-            self.state.alert("santa", {**d, "view": "city"}, 13)
-        if d and d["here"] and self.src.once(("santa", "here"), 48):
-            self.state.alert("santa", d, 25)
         news = self.news(now)
-        jump = on and now < on.until and (on.kind == "live" and (news or self.queue) or news and news[0] == "doorbell" and on.key != "doorbell")
+        jump = on and now < on.until and (on.kind == "live" and (news or self.queue) or news and news[0] == "favorite" and on.key != "favorite")
         if not on or now >= on.until or jump:
             if jump:
                 self.aside(on, now)
@@ -265,17 +237,15 @@ class Wall:
                 self.before, self.now = self.last, nxt
             await self.tell()
         s = self.now
-        t, snow = time.time() - s.came, s.key != "doorbell" and self.snows()
+        t = time.time() - s.came
         this = (s.key, s.began, s.data if s.kind == "sample" else self.fresh(s))
         img = self.draw(*this)
         self.last = this
-        if self.before and t < (LASTS if snow else 0.45):
+        if self.before and t < 0.45:
             old = self.draw(*self.before)
         else:
             old = self.before = None
-        if old and snow:
-            img = snowfall(old, img, t, int(s.came))
-        elif old:
+        if old:
             # the new screen pushes the old one up
             edge = int(H * scenes.ease(t / 0.45))
             both = Image.new("RGB", (W, H))
@@ -323,14 +293,6 @@ class Wall:
         flights = [{"who": f["who"], "flight": f["flight"], "date": f["date"], "way": f"{f['from']['code']} to {f['to']['code']}"} for f in d["flights"] if f["date"] >= today]
         return {"at": os.path.getmtime(os.path.join(DATA, "flighty.json")), "open": d["open"], "flights": flights}
 
-    def where_santa(self):
-        """For the page, in a few words. Nothing when it isn't Christmas: then the page doesn't mention him."""
-        d = self.santa()
-        if not d:
-            return None
-        on = {"ready": "Getting ready at the North Pole", "done": "Back at the North Pole", "there": f"At {d['at']['city']} now", "flying": f"On his way to {d.get('to', d['at'])['city']}"}[d["phase"]]
-        return on + (f". He was here at {scenes.clock(d['comes'])}" if d["been"] else f". Here around {scenes.clock(d['comes'])}")
-
     def on_the_way(self):
         """For the page: the neat planes that are about to come into view, soonest first."""
         return [{"what": p.get("type_name") or p["type"], "at": p["nearest"]["at"], "miles": round(p["nearest"]["miles"]), "way": scenes.compass_word(p["nearest"]["bearing"])}
@@ -338,9 +300,9 @@ class Wall:
 
     def status(self):
         s = self.now or Screen("blank")
-        return {"scene": s.key, "kind": s.kind, "held": self.held and self.held.key, "round": self.round(), "light": self.light(), "off": self.off(), "health": self.state.health, "settings": self.settings,
+        return {"page": os.path.getmtime(PAGE), "scene": s.key, "kind": s.kind, "held": self.held and self.held.key, "round": self.round(), "light": self.light(), "off": self.off(), "health": self.state.health, "settings": self.settings,
                 "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
-                "santa": self.where_santa(), "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
+                "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
                 "walls": [{k: l[k] for k in ("version", "signal", "since", "free", "low")} for l in self.links.values()],
                 "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "coming": self.on_the_way(), "tracked": len(self.state.people)},
                 "seen": self.src.store.counts(), "people": [{k: p.get(k) for k in ("who", "number", "part", "lands", "status", "day")} for p in self.state.people]}
@@ -389,7 +351,7 @@ async def guard(request, handler):
 
 @routes.get("/")
 async def page(request):
-    return web.FileResponse(os.path.join(os.path.dirname(__file__), "static", "index.html"))
+    return web.FileResponse(PAGE)
 
 
 @routes.get("/healthz")
@@ -509,7 +471,6 @@ async def show(request):
     if not shots:
         raise web.HTTPNotFound()
     for _, d in shots:
-        d.update(wall.wishes() if name == "santa" else {})
         key = d.get("logo") or ""
         if key.startswith("airline:"):
             try:
@@ -549,7 +510,7 @@ async def settings(request):
         s["first"] = b["first"]
     if isinstance(b.get("kinds"), dict):
         s["kinds"].update({k: bool(v) for k, v in b["kinds"].items() if k in KINDS})
-    for k in ("snow", "lights", "only_seen"):
+    for k in ("only_seen",):
         if k in b:
             s[k] = bool(b[k])
     if "airport" in b:

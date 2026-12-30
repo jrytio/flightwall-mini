@@ -33,11 +33,10 @@ class State:
         self.alerts = []        # news: (scene, data, seconds, at), newest last
 
     def alert(self, scene, data, seconds=10):
-        """News, to be shown right away. The door comes first; of planes one at a time is enough."""
+        """News, to be shown right away. A favorite comes first; of planes one at a time is enough."""
         if scene == "new_plane" and any(a[0] == scene for a in self.alerts):
             return
-        door = sum(a[0] == "doorbell" for a in self.alerts)
-        self.alerts.insert(0 if scene == "doorbell" else door if scene == "favorite" else len(self.alerts), (scene, data, seconds, time.time()))
+        self.alerts.insert(sum(a[0] == "favorite" for a in self.alerts) if scene == "favorite" else len(self.alerts), (scene, data, seconds, time.time()))
 
 
 class Store:
@@ -86,7 +85,6 @@ def airport(a):
 class Sources:
     def __init__(self, cfg, settings, state, store, logos, data):
         self.cfg, self.settings, self.state, self.store, self.logos, self.data = cfg, settings, state, store, logos, data
-        self.rang = None         # whether the bell rang at the last look; None = first look, nothing is news yet
         self.told = {}           # what we already made an alert for
         self.over = None         # planes over the house at the last look
         self.wide = (0, [])      # the last look at the whole radius: when, and what was there
@@ -107,7 +105,7 @@ class Sources:
 
     async def start(self):
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers={"User-Agent": "led-wall/1.0"})
-        self.jobs = [("planes", self.sky, 12), ("home", self.house, 3), ("weather", self.sky_report, 300), ("people", self.people, 45),
+        self.jobs = [("planes", self.sky, 12), ("weather", self.sky_report, 300), ("people", self.people, 45),
                      ("radar", self.airport.radar, 15), ("timetable", self.airport.timetable, 60)]
         return [asyncio.create_task(self.keep_doing(*j)) for j in self.jobs]
 
@@ -119,7 +117,7 @@ class Sources:
 
     def off(self, name):
         """The app this job asks isn't in config.json."""
-        return name in ("home", "weather") and not self.cfg.get("ha")
+        return name == "weather" and not self.cfg.get("ha")
 
     async def do(self, name, job):
         """Whether it went well."""
@@ -155,7 +153,7 @@ class Sources:
         what is there already isn't news."""
         self.state.planes = []
         self.wide, self.asked_wide, self.expected, self.since = (0, []), 0, {}, {}
-        self.over = self.rang = None
+        self.over = None
         self.airport.craft = {}
 
     @staticmethod
@@ -498,19 +496,11 @@ class Sources:
                 item["lands"] = now + (left * 1.04 / max(speed, 250) * 3600) + 420
             return
 
-    # ---- the house ----
+    # ---- the weather ----
 
     async def ha(self, entity):
         h = self.cfg["ha"]
         return await self.get(f"{h['url']}/api/states/{entity}", headers={"Authorization": "Bearer " + h["token"]})
-
-    async def house(self):
-        bell = self.cfg["ha"].get("bell")
-        ringing = bool(bell) and (await self.ha(bell))["state"] == "on"
-        if ringing and self.rang is False and self.settings["show"]["doorbell"]:
-            self.state.alert("doorbell", {}, 12)
-        self.rang = ringing
-        return "somebody rings" if ringing else "nobody rings"
 
     async def sky_report(self):
         if not self.cfg["ha"].get("weather"):

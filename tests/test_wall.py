@@ -1,8 +1,8 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
-import asyncio, datetime, json, os, sqlite3, subprocess, sys, tempfile, time, unittest, zoneinfo
+import asyncio, datetime, json, os, sqlite3, subprocess, sys, tempfile, time, unittest
 from PIL import Image
 from app import samples, scenes, server, watch
-from app.draw import H, W, Canvas, font, logo, rgb565
+from app.draw import H, W, Canvas, logo, rgb565
 from app import airport
 from app.geo import bearing, flown, miles, on_the_way
 from app.logos import Logos
@@ -167,7 +167,7 @@ class Watching(unittest.TestCase):
             for n, sec in ((2000, 0), (2070, 70), (2140, 140)): self.look(s, n, [at(sec)])
             self.assertEqual([a[0] for a in s.state.alerts], ["favorite"]); self.assertIn("coming", s.state.alerts[0][1])
             s.state.alerts.clear(); self.look(s, 2400, [at(400)]); self.look(s, 2470, [at(420)]); self.assertEqual([a[0] for a in s.state.alerts], ["favorite"]); self.assertNotIn("coming", s.state.alerts[0][1])
-            s.state.alerts.clear(); s.state.alert("rare", {}); s.state.alert("doorbell", {}); s.state.alert("favorite", {}); self.assertEqual([a[0] for a in s.state.alerts], ["doorbell", "favorite", "rare"])
+            s.state.alerts.clear(); s.state.alert("rare", {}); s.state.alert("favorite", {"n": 1}); s.state.alert("favorite", {"n": 2}); self.assertEqual([(a[0], a[1].get("n")) for a in s.state.alerts], [("favorite", 1), ("favorite", 2), ("rare", None)])
 
     def test_a_crowd_gets_few_lookups(self):
         with tempfile.TemporaryDirectory() as d:
@@ -407,7 +407,7 @@ class AtTheAirport(unittest.TestCase):
 
 class InTurn(unittest.TestCase):
     def test_order(self):
-        self.assertEqual(order(["home", "nope", "tracked", "home"]), ["santa", "home", "tracked", "coming", "overhead", "airport", "pickup"]); self.assertEqual(order("x"), TURNS)
+        self.assertEqual(order(["home", "nope", "tracked", "home"]), ["home", "tracked", "coming", "overhead", "airport", "pickup"]); self.assertEqual(order("x"), TURNS)
 
     def test_the_line_goes_round_and_nobody_waits_twice(self):
         have = {"overhead": "abc", "home": "h", "pickup": "1234"}
@@ -443,15 +443,15 @@ class InTurn(unittest.TestCase):
             w, go = self.wall(d, order=["home", "overhead"], stay=20, show={"airport": False})
             plane = lambda h: {"hex": h, "miles": 2, "bearing": 10, "type_name": "Boeing"}
             w.state.planes = [plane("a"), plane("b")]
-            self.assertEqual(w.settings["order"][:4], ["santa", "home", "overhead", "coming"]); self.assertEqual(w.round(), 60)
+            self.assertEqual(w.settings["order"][:3], ["home", "overhead", "coming"]); self.assertEqual(w.round(), 60)
             self.assertEqual(go(28), [("home", "", "l", 20), ("overhead", "a", "l", 8)])
-            w.state.alert("rare", RARE, 9); w.state.alert("doorbell", {}, 12); began = w.now.began
-            self.assertEqual(go(21 + 12 + 5), [("doorbell", "", "n", 12), ("rare", "", "n", 9), ("overhead", "a", "l", 12), ("overhead", "b", "l", 5)])
+            w.state.alert("rare", RARE, 9); w.state.alert("favorite", plane("a"), 12); began = w.now.began
+            self.assertEqual(go(21 + 12 + 5), [("favorite", "a", "n", 12), ("rare", "", "n", 9), ("overhead", "a", "l", 12), ("overhead", "b", "l", 5)])
             # what went on under the news has the time it had left, and goes on at the same place
             self.assertEqual(began, 1e6 + 20)
-            # the bell also cuts into other news, which then comes back; a screen that lost its subject doesn't
-            w.state.alert("rare", RARE, 9); go(4); w.state.alert("doorbell", {}, 12); w.state.planes = [plane("a")]
-            self.assertEqual(go(12 + 5 + 2), [("doorbell", "", "n", 12), ("rare", "", "n", 5), ("home", "", "l", 2)])
+            # a favorite also cuts into other news, which then comes back; a screen that lost its subject doesn't
+            w.state.alert("rare", RARE, 9); go(4); w.state.alert("favorite", plane("a"), 12); w.state.planes = [plane("a")]
+            self.assertEqual(go(12 + 5 + 2), [("favorite", "a", "n", 12), ("rare", "", "n", 5), ("home", "", "l", 2)])
 
     def test_a_round_never_takes_longer_than_asked(self):
         with tempfile.TemporaryDirectory() as d:
@@ -490,125 +490,6 @@ class InTurn(unittest.TestCase):
             self.assertTrue(at("10:00", "09:00", "17:30")); self.assertEqual((w.light(), w.status()["off"]), (0, True))
             w.settings["off"] = False; self.assertEqual((w.light(), w.status()["off"]), (40, False))
 
-    def test_santa_goes_around_the_world_and_comes_here_too(self):
-        from app import santa
-        at = lambda *x: datetime.datetime(*x, tzinfo=datetime.timezone.utc).timestamp()
-        midnight = time.mktime((2026, 12, 25, 0, 0, 0, 0, 0, -1))
-        for lat, lon in ((42.37, -70.97), (39.74, -104.99), (51.5, -0.1), (-36.8, 174.8)):
-            r = santa.route(2026, lat, lon); names = [p["city"] for _, _, p in r]
-            self.assertEqual((r[0][0], len(names)), (at(2026, 12, 24, 10), len(set(names)))); self.assertGreater(len(names), 95)
-            self.assertTrue(all(a[0] < a[1] <= b[0] for a, b in zip(r, r[1:])))                                     # never in two places
-            here = [s for s in r if s[2]["city"] == santa.HOME]; self.assertEqual(len(here), 1); self.assertTrue(midnight <= here[0][0] < midnight + 3600)
-            self.assertFalse(any(miles(lat, lon, p["lat"], p["lon"]) < 25 for _, _, p in r if p["city"] != santa.HOME))
-            # with the night: every place at its own midnight, and among those with the same one never back to the east
-            night = {p["city"]: datetime.datetime(2026, 12, 25, tzinfo=zoneinfo.ZoneInfo(zone)).timestamp() for zone, p in santa._places()} | {santa.HOME: midnight}
-            self.assertEqual([night[c] for c in names], sorted(night[c] for c in names))
-            for (_, _, a), (_, _, b) in zip(r, r[1:]):
-                if night[a["city"]] == night[b["city"]]: self.assertLess((a["lon"] - b["lon"]) % 360, 180, (a["city"], b["city"]))
-            # every ten minutes: only at Christmas, a picture each time, and the gifts only get more
-            had, seen = 0, set()
-            for now in range(int(at(2026, 12, 22)), int(at(2026, 12, 28)), 600):
-                d = santa.where(lat, lon, now)
-                self.assertEqual(bool(d), at(2026, 12, 23, 9) <= now < max(r[-1][1] + 3600, midnight + 86400), now)
-                if d:
-                    self.assertGreaterEqual(d["gifts"], had); had = d["gifts"]; seen.add(d["phase"]); self.assertTrue(0 <= d["part"] <= 1 and 0 <= d["miles"] < 12500)
-                    scenes.draw("santa", Canvas(), now % 40 / 2, d, None)
-                    for t in (0, 4.4, 8.9, 9.1, 12, 90): scenes.draw("santa", Canvas(), t, {**d, "view": "globe"}, None)
-                    self.assertEqual(len(d["trail"]), 1 + sum(s[0] <= now for s in r)); self.assertTrue(-90 <= d["spot"][0] <= 90)
-                    if d["phase"] == "there": self.assertEqual(d["spot"], (d["at"]["lat"], d["at"]["lon"]))
-            self.assertEqual((had, seen), (santa.GIFTS, {"ready", "flying", "there", "done"}))
-        self.assertIsNone(santa.where(42.37, -70.97, at(2026, 7, 4)))
-
-    def test_santa_on_the_globe(self):
-        from app import globe, santa
-        at = lambda ball, x, y: ball[0].getpixel((round(globe.R + x), round(globe.R + y)))
-        # land is green or white and the sea is blue, wherever the ball stands
-        for lat, lon, land in ((40, -100, 1), (-10, -55, 1), (48, 10, 1), (0, 25, 1), (60, 100, 1), (-25, 135, 1), (72, -40, 1), (0, -140, 0), (30, -40, 0), (-40, 80, 0), (10, 60, 0)):
-            for turned in (-25, 0, 25, 360, -720):
-                x, y, seen = globe.spot(lat, lon, lon + turned); r, g, b = at(globe.globe(lon + turned), x, y)
-                self.assertTrue(seen); self.assertEqual(g > b * 0.7, bool(land), (lat, lon, turned, (r, g, b)))
-        self.assertFalse(globe.spot(0, 0, 180)[2]); self.assertTrue(globe.spot(90, 0, 77)[2])
-        # it rolls: a small turn changes every dot only a little
-        a, b = globe.globe(10)[0].tobytes(), globe.globe(10.2)[0].tobytes(); self.assertNotEqual(a, b); self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 25)
-        with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, stay=10); since = next(s[0] for s in santa.route(2026, 42.37, -70.97) if s[2]["city"] == "Paris"); w.clock = since
-            seen = go(120); self.assertEqual([s for s in seen if s[2] == "n"], [("santa", "", "n", 13)])
-            seen = [s for s in seen if s[0] == "santa" and s[2] == "l"]; self.assertEqual([s[1] for s in seen[:6]], ["", "globe", "city"] * 2); self.assertEqual([s[3] for s in seen[:3]], [10, 20, 13])
-            # on his way to the next place there is no city to show
-            w.clock = next(s[1] for s in santa.route(2026, 42.37, -70.97) if s[2]["city"] == "Paris") + 5; w.now = None; self.assertEqual([s.id for s in w.screens("santa")], ["", "globe"])
-
-    def test_santa_comes_into_every_city(self):
-        from app import cities, moves, santa
-        for lat, lon in ((42.37, -70.97), (51.5, -0.1), (-36.8, 174.8)):
-            for _, _, p in santa.route(2026, lat, lon): self.assertIsNotNone(cities.picture(p["city"]), p["city"])
-        self.assertIsNone(cities.picture("Nowhere")); self.assertNotEqual(cities.picture(santa.HOME)[0].tobytes(), cities.picture(santa.HOME + " by the sea")[0].tobytes())
-        for city in cities.CITIES:
-            for t in (0, 2, 5, 7, 11.9, 40): scenes.draw("santa", Canvas(), t, {"now": 1.0, "at": {"city": city}, "view": "city", "lighthouse": city == santa.HOME}, None)
-        # people and things that move, all the time, below the line with the name and the time
-        for city in moves.MOVES:
-            self.assertIn(city, cities.CITIES); seen = set()
-            for i in range(-12, 160, 2):
-                c = Canvas(); moves.move(city, c.d, i / 12); seen.add(c.img.tobytes()); self.assertIsNone(c.img.crop((0, 0, W, 13)).getbbox(), (city, i))
-            self.assertGreater(len(seen), 20, city)
-
-    def test_lights_or_sparkles_behind_santa(self):
-        from app import santa
-        where = santa.where(42.37, -70.97, next(s for s in santa.route(2026, 42.37, -70.97) if s[2]["city"] == "Paris")[0] + 5)
-        def blue(view, t, **d):
-            c = Canvas(); scenes.draw("santa", c, t, {**where, "view": view, **d}, None); return sum(p[2] > 180 and p[0] < 100 for p in c.img.getdata())
-        for view, t in ((None, 3), ("city", 8.4)): self.assertGreater(max(blue(view, t + i / 6, lights=True) for i in range(6)), max(blue(view, t + i / 6, lights=False) for i in range(6)) + 4)
-        with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, lights=False); w.clock = time.mktime((2026, 12, 24, 20, 0, 0, 0, 0, -1)); self.assertEqual([s.data["lights"] for s in w.screens("santa")][:2], [False, False])
-            w.settings["lights"] = True; self.assertTrue(w.santa()["lights"]); self.assertFalse(w.santa()["lighthouse"])
-
-    def test_santa_comes_to_your_own_house(self):
-        from app import santa
-        red, blue = (Image.new("RGBA", (W, H), (0, 0, 0, 0)) for _ in range(2)); red.paste((255, 0, 0, 255), (30, 30, 60, 58)); blue.paste((0, 0, 255, 255), (30, 30, 60, 58))
-        with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d); w.clock = next(s for s in santa.route(2026, 42.37, -70.97) if s[2]["city"] == santa.HOME)[0] + 5; path = os.path.join(server.DATA, "house.png")
-            def look(t):
-                c = Canvas(); scenes.draw("santa", c, t, {**w.santa(), "view": "city", "lighthouse": True}, None); return c.img.getpixel((45, 57)), c.img.getpixel((116, 40))
-            ours = look(1); red.save(path, save_all=True, append_images=[blue], duration=500, blend=0)
-            self.assertEqual([look(t)[0] for t in (1.1, 1.6, 2.1)], [(255, 0, 0), (0, 0, 255), (255, 0, 0)]); self.assertEqual(look(1.1)[1], ours[1])      # and the lighthouse still stands
-            # when he is home again it is Christmas morning: only the house, with its lights blinking, all day long
-            back = santa.route(2026, 42.37, -70.97)[-1][1] + 3600; w.clock = back + 600; self.assertEqual([(s.id, s.data["view"]) for s in w.screens("santa")], [("morning", "morning")])
-            def morning(t):
-                c = Canvas(); scenes.draw("santa", c, t, w.screens("santa")[0].data, None); return c.img
-            self.assertEqual([morning(t).getpixel((45, 57)) for t in (1.1, 1.6)], [(255, 0, 0), (0, 0, 255)])
-            w.settings["order"] = ["santa"]; w.clock, w.now = back - 30, None; seen = [x[1] for x in go(120) if x[0] == "santa"]; self.assertEqual((seen[0], seen[-1]), ("", "morning")); self.assertEqual(seen.count("morning"), 1)
-            w.clock = back + 600; red.save(os.path.join(server.DATA, "house-morning.png"), save_all=True, append_images=[blue], duration=100, blend=0)      # as fast as the picture says
-            self.assertEqual([morning(t).getpixel((45, 57)) for t in (1.05, 1.15, 1.25)], [(255, 0, 0), (0, 0, 255), (255, 0, 0)]); os.utime(os.path.join(server.DATA, "house-morning.png"), (1, 1)); w.now = None
-            blue.save(os.path.join(server.DATA, "house-morning.png")); self.assertEqual(morning(1.1).getpixel((45, 57)), (0, 0, 255))
-            os.remove(os.path.join(server.DATA, "house-morning.png")); w.clock = time.mktime((2026, 12, 26, 0, 1, 0, 0, 0, -1)); self.assertEqual(w.screens("santa"), [])
-            w.clock = next(s for s in santa.route(2026, 42.37, -70.97) if s[2]["city"] == santa.HOME)[0] + 5; self.assertEqual(look(1.1)[0], (255, 0, 0))
-            # not a picture at all: he comes to ours
-            with open(path, "w") as f: f.write("no picture")
-            os.utime(path, (1, 1)); self.assertEqual(look(1), ours)
-
-    def test_santa_is_news_when_he_is_here(self):
-        from app import santa
-        with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, order=["home"], show={"airport": False})
-            since, until, _ = next(s for s in santa.route(2026, 42.37, -70.97) if s[2]["city"] == santa.HOME)
-            # first how he comes in, then that he is here, and each only once
-            w.clock = since - 1; seen = go(90); self.assertEqual([(k, s) for k, _, kind, s in seen if kind == "n"], [("santa", 13 + 25)]); self.assertIn("Here around", w.where_santa())
-            w.settings["show"]["santa"] = False; w.settled(); w.clock = until + 60; self.assertNotIn("santa", [s[0] for s in go(60)]); self.assertIn("He was here at", w.where_santa())
-            w.clock += 3 * 86400; self.assertIsNone(w.where_santa()); self.assertEqual(w.screens("santa"), [])
-
-    def test_snow_between_the_screens(self):
-        from app import snow
-        from PIL import Image
-        red, blue = Image.new("RGB", (W, H), (200, 0, 0)), Image.new("RGB", (W, H), (0, 0, 200)); count = lambda img, c: sum(p == c for p in img.getdata())
-        olds, news = zip(*[(count(i, (200, 0, 0)), count(i, (0, 0, 200))) for i in (snow.snowfall(red, blue, t / 12, 5) for t in range(40))])
-        self.assertGreater(olds[0], W * H * .97); self.assertEqual((olds[-1], news[0], news[-1]), (0, 0, W * H)); self.assertEqual(max(i for i, n in enumerate(olds) if n), 16, olds)
-        with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, order=["home", "santa"], stay=10, show={"airport": False})
-            def change(when, **settings):
-                w.clock, w.now, w.held, w.last, w.before = time.mktime(when + (0, 0, -1)), None, None, None, None; w.settings.update(settings); go(5); w.state.alert("rare", RARE, 9); w.drew.clear(); go(4); return [t for k, t in w.drew if k == "home"]
-            july, january = (2026, 7, 4, 12, 0, 0), (2027, 1, 20, 12, 0, 0)
-            # the old screen goes on moving until the snow is over it; without snow it is gone in half a second
-            self.assertEqual([change(january), change(july), change(january, snow=False)], [[5 + i / 4 for i in range(10)], [5, 5.25], [5, 5.25]])
-
     def test_nobody_is_asked_while_the_wall_is_off(self):
         with tempfile.TemporaryDirectory() as d:
             w, go = self.wall(d, off=True, off_from="23:00", off_to="07:00", order=["overhead", "home"], show={"airport": False}); s = w.src; asked = []
@@ -626,11 +507,11 @@ class InTurn(unittest.TestCase):
                 finally: asyncio.sleep = nap
             # all night nothing, and from 7:00 on again
             at("06:59"); s.cfg["ha"] = {"url": "", "token": ""}; first = w.clock + 60
-            s.state.planes = [{"hex": "a", "miles": 1, "bearing": 1}]; s.over, s.rang, s.airport.craft = True, False, {"": "BOS", "x": {}}
+            s.state.planes = [{"hex": "a", "miles": 1, "bearing": 1}]; s.over, s.airport.craft = True, {"": "BOS", "x": {}}
             run(); self.assertTrue(asked and first <= asked[0] <= first + 2, (asked[:2], first)); self.assertGreater(len(asked), 5)
-            self.assertEqual((s.state.planes, s.over, s.rang, s.airport.craft), ([], None, None, {}))
+            self.assertEqual((s.state.planes, s.over, s.airport.craft), ([], None, {}))
             at("23:30"); w.now = None; self.assertEqual(go(30), [("home", "", "l", 30)])
-            w.queue = samples.make("doorbell"); self.assertEqual(go(9)[0], ("doorbell", "", "s", 9))          # an example still shows on the page
+            w.queue = samples.make("favorite"); self.assertEqual(go(9)[0], ("favorite", "", "s", 9))          # an example still shows on the page
 
     def test_the_real_wall_gets_nothing_but_black_while_it_is_off(self):
         from aiohttp.test_utils import TestClient, TestServer
@@ -650,15 +531,15 @@ class InTurn(unittest.TestCase):
                 server.wall = old
             asyncio.run(run())
 
-    def test_settings_from_before_the_media_screens_went(self):
-        """A file (or a page left open) from when there were Plex, arrivals at home and dimming for the TV: what is gone is dropped, the rest stays."""
+    def test_settings_from_before_it_was_planes_only(self):
+        """A file (or a page left open) from when there were Plex, arrivals at home, dimming for the TV, Santa, snow and the doorbell: what is gone is dropped, the rest stays."""
         from aiohttp.test_utils import TestClient, TestServer
-        gone = {"dim_for_tv": True, "dim_to": 0, "names": {"pat": "Pat"}}
-        show = {"playing": True, "board": True, "started": True, "arrived": False, "home": False}
+        gone = {"dim_for_tv": True, "dim_to": 0, "names": {"pat": "Pat"}, "snow": True, "lights": False}
+        show = {"playing": True, "board": True, "started": True, "arrived": False, "santa": True, "doorbell": True, "home": False}
         with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, order=["playing", "home", "board", "overhead"], show=show, stay=25, brightness=40, **gone)
+            w, go = self.wall(d, order=["santa", "playing", "home", "board", "overhead"], show=show, stay=25, brightness=40, **gone)
             w.cfg.update({k: {"url": "http://nowhere", "key": "x"} for k in ("tautulli", "sonarr", "radarr", "stories")})
-            self.assertEqual(w.settings["order"], ["santa", "home", "overhead", "coming", "airport", "tracked", "pickup"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
+            self.assertEqual(w.settings["order"], ["home", "overhead", "coming", "airport", "tracked", "pickup"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
             self.assertEqual((w.settings["show"]["home"], w.settings["stay"], w.light()), (False, 25, 40)); self.assertFalse(set(gone) & set(w.settings))
             go(1); json.dumps(w.status())
             async def run():
@@ -666,7 +547,7 @@ class InTurn(unittest.TestCase):
                 app = server.web.Application(middlewares=[server.guard]); app.add_routes(server.routes)
                 async with TestClient(TestServer(app)) as c:
                     r = await c.post("/api/settings", json={**gone, "show": show, "order": ["board", "overhead"], "stay": 30}, headers={"X-Wall": "1"}); self.assertEqual(r.status, 200)
-                    self.assertEqual([(await c.post("/api/show/" + k, headers={"X-Wall": "1"})).status for k in ("playing", "started", "board", "arrived", "overhead")], [404] * 4 + [200])
+                    self.assertEqual([(await c.post("/api/show/" + k, headers={"X-Wall": "1"})).status for k in ("playing", "started", "board", "arrived", "santa", "doorbell", "overhead")], [404] * 6 + [200])
                 server.wall = old
             asyncio.run(run()); kept = json.load(open(d + "/settings.json"))
             self.assertEqual((set(kept), kept["stay"], set(kept["show"])), (set(server.DEFAULTS), 30, set(TURNS + NEWS)))
@@ -710,8 +591,8 @@ class InTurn(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             w, go = self.wall(d, order=["home", "airport"], stay=10)
             w.state.airport = {"in": [{"title": "A", "when": "1:00P", "status": "LANDED"}], "out": [{"title": "B", "when": "1:00P", "status": "ON TIME", "gate": "GATE 1"}]}
-            go(3); w.queue = samples.make("doorbell")
-            self.assertEqual(go(9 + 7 + 10.5 + 14), [("doorbell", "", "s", 9), ("home", "", "l", 7), ("airport", "in", "l", 10.5), ("airport", "out", "l", 14)])
+            go(3); w.queue = samples.make("favorite")
+            self.assertEqual(go(9 + 7 + 10.5 + 14), [("favorite", "", "s", 9), ("home", "", "l", 7), ("airport", "in", "l", 10.5), ("airport", "out", "l", 14)])
             w.settings["stay"] = 60; self.assertEqual([(s.seconds, round(s.data["every"], 1)) for s in w.screens("airport")], [(60, 6.7), (60, 7.5)])
 
 

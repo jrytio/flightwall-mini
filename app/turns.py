@@ -3,9 +3,9 @@ News jumps the line; afterwards the screen it pushed aside comes back and the li
 import time
 from dataclasses import dataclass, field
 
-TURNS = ["santa", "coming", "overhead", "airport", "tracked", "pickup", "home"]
-NEWS = ["favorite", "new_plane", "rare", "friend_overhead", "doorbell"]
-MOST = {"pickup": 3, "santa": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
+TURNS = ["coming", "overhead", "airport", "tracked", "pickup", "home"]
+NEWS = ["favorite", "new_plane", "rare", "friend_overhead"]
+MOST = {"pickup": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news
 
 
@@ -25,10 +25,9 @@ class Screen:
 
 
 def order(wanted):
-    """The order from the page, with whatever it doesn't know yet at the end. Only Santa goes first: he has just one day."""
+    """The order from the page, with whatever it doesn't know yet at the end."""
     known = [k for k in dict.fromkeys(wanted if isinstance(wanted, list) else []) if k in TURNS]
-    new = [k for k in TURNS if k not in known]
-    return [k for k in new if k == "santa"] + known + [k for k in new if k != "santa"]
+    return known + [k for k in TURNS if k not in known]
 
 
 class Line:

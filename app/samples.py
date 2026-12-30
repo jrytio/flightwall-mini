@@ -1,7 +1,6 @@
 """Made-up moments, to see a screen without waiting for it to happen."""
 import time
 
-from . import santa
 
 LHR = {"code": "LHR", "city": "London", "lat": 51.47, "lon": -0.46}
 JFK = {"code": "JFK", "city": "New York", "lat": 40.64, "lon": -73.78}
@@ -38,13 +37,6 @@ def make(name, code="BOS"):
                                                              row("Chicago", "UA1828", "2:20P", "LANDING", soon="6 MIN"), row("Charlotte", "AA2348", "3:05P", "DELAYED")]}),
                 ("airport", {"now": now, "side": "out", "code": code, "rows": [row("Washington", "UA6136", "1:59P", "DEPARTED", gate="GATE 3"), row("Newark", "UA3705", "2:40P", "TAXIING", gate="GATE 2"), row("Detroit", "DL3697", "4:38P", "ON TIME", gate="GATE M8"),
                                                               row("Baltimore", "WN3599", "5:50P", "DELAYED", gate="GATE 4"), row("Tampa", "MX139", "7:12P", "ON TIME", gate="GATE 5")]})]
-    if name == "doorbell":
-        return [("doorbell", {})]
-    if name == "santa":
-        base = {"now": now, "leaves": now - 40000, "comes": now + 22800, "been": False, "here": False, "part": 0.5, "gifts": 2481339204, "miles": 6812}
-        stop = lambda city: ("santa", {**base, "phase": "there", "at": {"city": city}, "view": "city"})
-        return [stop("Paris"), ("santa", {**base, "phase": "there", "at": {"city": "Tokyo"}}), stop("Rome"), stop("your house"), ("santa", {**base, "phase": "there", "at": {"city": "your house"}, "here": True, "gifts": 5120664381}),
-                ("santa", {**santa.where(BOS["lat"], BOS["lon"], 1798157400), "now": now, "comes": now + 22800, "view": "globe"})]      # one evening in 2026, somewhere over Europe
     if name == "setup":
         return [("setup", {"wifi": "Wall-Setup", "code": "48213907"})]
     if name == "home":
@@ -52,4 +44,4 @@ def make(name, code="BOS"):
     return []
 
 
-NAMES = ["overhead", "coming", "favorite", "new_plane", "friend_overhead", "tracked", "pickup", "airport", "rare", "doorbell", "santa", "home", "setup"]
+NAMES = ["overhead", "coming", "favorite", "new_plane", "friend_overhead", "tracked", "pickup", "airport", "rare", "home", "setup"]

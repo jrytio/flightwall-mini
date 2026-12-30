@@ -198,67 +198,6 @@ def plane(color=WHITE):
     return sprite(PLANE_ROWS, color)
 
 
-SLEIGH_ROWS = [
-    "...........RR......",
-    "..........RRRR.....",
-    "..BBBB...WRRRRR....",
-    ".BBBBBB..WWWWWW....",
-    ".BGBBBB...FFFE.....",
-    ".BGGBBBB..WFFF.....",
-    ".BBBBBBB.WWWWW.....",
-    "SBBBBBBBRRWWWRRRW..",
-    "SSBBBBBSRRRRRRRRR..",
-    "SSSSSSSSSSSSSSS..SS",
-    ".SSSSSSSSSSSSSSSSS.",
-    ".GGGGGGGGGGGGGGGG..",
-    "..SSSSSSSSSSSSSS...",
-    "...Y........Y.....Y",
-    ".YYYYYYYYYYYYYYYYY.",
-]
-DEER_ROWS = [
-    ".......A.A.A",
-    ".......AAAA.",
-    ".........DD.",
-    "........DEDD",
-    "W.......DDNN",
-    "DDDDDDDDDDNN",
-    ".DDDDDDDD...",
-    ".DDDDDDDD...",
-]
-LEGS = [[".D.D...D.D..", "D..D...D..D."], ["..DD..DD....", "..D.D.D.D..."]]
-PAINT = {"R": (225, 25, 25), "W": (255, 255, 255), "B": (150, 95, 40), "G": (250, 180, 30), "F": (255, 190, 150), "E": (20, 20, 20), "S": (170, 15, 30), "Y": (230, 170, 40), "A": (215, 175, 120), "D": (185, 115, 55)}
-
-
-def _facing(img, left):
-    return img.transpose(Image.FLIP_LEFT_RIGHT) if left else img
-
-
-@lru_cache(maxsize=2)
-def sleigh(left=False):
-    return _facing(sprite(SLEIGH_ROWS, WHITE, PAINT), left)
-
-
-@lru_cache(maxsize=16)
-def reindeer(step=0, nose=(70, 45, 30), left=False):
-    return _facing(sprite(DEER_ROWS + LEGS[step], WHITE, {**PAINT, "N": nose}), left)
-
-
-FAR_ROWS = [          # Rudolph and the sleigh from far away, for the map
-    ".............RR..",
-    "..A.A.......WRR..",
-    "..DDA.......FFWBB",
-    "NDDDDDD....RWWWBB",
-    "..DDDDDYYYYRRRRRR",
-    "..D...D....RRRRR.",
-    "..........YYYYYYY",
-]
-
-
-@lru_cache(maxsize=8)
-def far_santa(glow=True, left=True):
-    return _facing(sprite(FAR_ROWS, WHITE, {**PAINT, "N": (255, 40, 40) if glow else (120, 10, 10)}), not left)
-
-
 @lru_cache(maxsize=8)
 def big_plane(color=SOFT, heading=45, size=52):
     """For planes without an airline logo; the nose points along `heading`."""
@@ -273,21 +212,6 @@ def big_plane(color=SOFT, heading=45, size=52):
     img = img.rotate(-heading, Image.BICUBIC).resize((size, size), Image.LANCZOS)
     out = Image.new("RGBA", (size, size), color + (0,))
     out.putalpha(img)
-    return on_black(out)
-
-
-@lru_cache(maxsize=4)
-def bell(color=AMBER, size=48):
-    s = size * 8
-    img = Image.new("L", (s, s))
-    d = ImageDraw.Draw(img)
-    u = s / 48
-    d.pieslice((10 * u, 6 * u, 38 * u, 34 * u), 180, 360, fill=255)
-    d.polygon([(10 * u, 19 * u), (38 * u, 19 * u), (40 * u, 34 * u), (44 * u, 38 * u), (4 * u, 38 * u), (8 * u, 34 * u)], fill=255)
-    d.ellipse((21 * u, 2 * u, 27 * u, 9 * u), fill=255)
-    d.pieslice((19 * u, 35 * u, 29 * u, 45 * u), 0, 180, fill=255)
-    out = Image.new("RGBA", (size, size), color + (0,))
-    out.putalpha(img.resize((size, size), Image.LANCZOS))
     return on_black(out)
 
 
