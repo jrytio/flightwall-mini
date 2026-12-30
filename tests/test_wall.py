@@ -142,6 +142,14 @@ class Drawing(unittest.TestCase):
         for track, ink in ((180, scenes.GREEN), (90, scenes.SOFT), (0, scenes.RED), (None, scenes.SOFT)):
             c = Canvas(); scenes._flies(c, 60, {"bearing": 0, "miles": 9, "track": track}); self.assertEqual([k for k in inks if k in {x[1] for x in c.img.getcolors()}], [ink])
 
+    def test_military_is_said_once(self):
+        for d, want in (({"military": True, "speed": 510}, ["Military", "510 mph"]), ({"military": True}, ["Military", "Military flight"]), ({"military": True, "callsign": "RCH285"}, ["RCH285", "Military"]),
+                        ({"speed": 510}, ["Private", "510 mph"])):
+            said = []
+            with unittest.mock.patch.object(Canvas, "text", autospec=True, side_effect=lambda c, x, y, s, *a, **k: said.append(s) or 0), unittest.mock.patch.object(Canvas, "scroll", autospec=True, side_effect=lambda c, x, y, w, s, *a, **k: said.append(s)):
+                scenes.overhead(Canvas(), 0, {"type_name": "Gulfstream V", "miles": 40, "bearing": 180, **d}, None)
+            self.assertEqual([s for s in said if s in ("Military", "Private", "RCH285", "Military flight", "Private flight", "510 mph")], want)
+
     def test_nothing_is_said_twice(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ("overhead", "coming", "rare"):
@@ -318,6 +326,12 @@ class Sky(unittest.TestCase):
                                  ("X", "CESSNA 421 Golden Eagle", "CESSNA 421 Golden Eagle"), ("C421", None, "C421"), ("C421", " ", "C421"), (None, None, None)):
             self.assertEqual(planes.name(code, said), name)
         self.assertTrue(all(planes.NAMES.values()))
+
+    def test_a_made_up_callsign_is_none(self):
+        for said in ("00000000", "0", "????????", "@@@@@@@@", "--------", "11111111", "12345678", "0-0", "  ", "", None):
+            self.assertIsNone(planes.callsign(said), said)
+        for said in ("BAW117 ", "N20689", "RCH285", "N1", "1200", "AAL1111"):
+            self.assertEqual(planes.callsign(said), said.strip())
 
     def test_geo(self):
         self.assertAlmostEqual(miles(JFK["lat"], JFK["lon"], LHR["lat"], LHR["lon"]), 3451, delta=20)

@@ -141,11 +141,11 @@ def overhead(c, t, d, logos):
     say = [(f"{d['from']['city']} to {d['to']['city']}", WHITE)] if routed else []
     if d.get("nearest") and d["nearest"]["at"] > (d.get("now") or time.time()) + 45:
         say.insert(0, (_nearest(d), AMBER))
-    who = d.get("airline") or d.get("owner") or ("Military" if d.get("military") else None)
+    who = d.get("airline") or d.get("owner") or ("Military" if d.get("military") and num != "Military" else None)
     if who and not (has_logo and routed):
         say.append((who, SOFT))
     if not routed and not who:
-        say.append((f"{d['speed']} mph" if d.get("speed") else "Private flight", SOFT))
+        say.append((f"{d['speed']} mph" if d.get("speed") else "Military flight" if d.get("military") else "Private flight", SOFT))
     k = int(t / 6) % len(say)
     c.moving = len(say) > 1
     c.scroll(M, 48, W - 2 * M, say[k][0], SMALL_LIGHT, say[k][1], t % 6 if len(say) > 1 else t)
