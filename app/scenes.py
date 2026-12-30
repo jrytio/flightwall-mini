@@ -7,7 +7,8 @@ import time
 
 import segno
 
-from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, W, WHITE, big_plane, plane, width
+from . import outlines
+from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, W, WHITE, plane, width
 
 M = 2                                   # the margin: nothing but a flash or the lights comes closer to the edge than this many pixels
 FIRST, LAST = M + 8, H - M - 2          # the baselines of the first and the last line; below it there is room for the tail of a g
@@ -41,10 +42,16 @@ def ease(x):
     return 1 - (1 - x) ** 3
 
 
+def _outline(d, color, size):
+    """What this type of plane or helicopter looks like from above, pointing the way it is heading."""
+    track = 45 if d.get("track") is None else round(d["track"] / 15) * 15 % 360
+    return outlines.picture(outlines.find(d.get("type"), d.get("category"), d.get("military")), color, track, size)
+
+
 def _logo(c, d, logos, x, y, size):
-    """The airline's logo, or a plane pointing the way it is heading."""
+    """The airline's logo, or else the outline of the plane."""
     img = logos.fit(d["logo"], size, size) if d.get("logo") else None
-    c.picture(img or big_plane(SOFT, int(d.get("track") or 45) // 15 * 15, size - 2), x, y, size, size)
+    c.picture(img or _outline(d, SOFT, size), x, y, size, size)
     return img is not None
 
 
@@ -235,7 +242,7 @@ def rare(c, t, d, logos):
     c.d.rectangle((M, M, TOP + 2, M + 11), fill=color)
     c.text(M + 2, M + 9, d["why"], _big(d["why"], TOP - M - 2, SMALL, SMALL_LIGHT), (0, 0, 0), room=TOP - M - 2)
     img = logos.fit(d["logo"], 32, 32) if d.get("logo") and not d.get("military") else None
-    c.picture(img or big_plane(color, int(d.get("track") or 45) // 15 * 15, 32), M, 15, 33, 33)
+    c.picture(img or _outline(d, color, 33), M, 15, 33, 33)
     c.scroll(38, 29, W - M - 38, name, _big(name, W - M - 38, MEDIUM, SEMI), WHITE, t)
     lines = [" · ".join(x for x in (d.get("airline") or d.get("owner"), _flight(d)) if x) or "Private flight"]
     if d.get("from") and d.get("to"):

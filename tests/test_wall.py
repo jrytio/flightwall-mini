@@ -3,7 +3,7 @@ import asyncio, datetime, json, math, os, sqlite3, struct, subprocess, sys, temp
 from unittest import mock
 import aiohttp
 from PIL import Image
-from app import planes, samples, scenes, server, watch
+from app import outlines, planes, samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
 from app import airport
 from app.geo import bearing, flown, miles, on_the_way
@@ -67,6 +67,28 @@ class Drawing(unittest.TestCase):
         c = Canvas(); c.scroll(2, 40, 60, "A line that is much too long for its place", "helvR08", (255, 255, 255), 0); self.assertEqual(len(c.slides()[0]), 1)
         c.d.point((20, 36), fill=(9, 9, 9)); self.assertEqual((c.slides()[0], c.slides()[1]), ([], c.img))
         c = Canvas(); c.d.point((20, 36), fill=(9, 9, 9)); c.scroll(2, 40, 60, "A line that is much too long for its place", "helvR08", (255, 255, 255), 0); self.assertEqual(c.slides()[0], [])
+
+    def test_every_type_has_an_outline(self):
+        kinds = outlines.classes(); self.assertGreater(len(kinds), 2500)
+        self.assertLessEqual({outlines.find(t) for t in [*kinds, *planes.NAMES, *planes.SPECIAL]}, set(outlines.SHAPES))
+        for name in outlines.SHAPES:
+            for way in (0, 45, 90, 225):
+                img = outlines.picture(name, heading=way, size=36); x0, y0, x1, y1 = img.getbbox()
+                self.assertEqual(img.size, (36, 36)); self.assertGreater(max(x1 - x0, y1 - y0), 24, name)
+        # those in a list of our own have to be codes that planes really send; a few are no aircraft type to the ICAO, but the radar says them
+        self.assertEqual(set(outlines.BY_TYPE) - set(kinds), {"KC46", "GLID", "GYRO", "SHIP", "BALL", "ULAC"})
+
+    def test_which_outline(self):
+        for t, cat, mil, want in (("EC35", "A7", False, "H135"), ("EC35", None, False, "H135"), ("EC45", "A1", False, "H145"), ("C172", "A1", False, "high wing"), ("GLF5", "A3", False, "large jet"), ("A388", "A5", False, "A380"), ("K35R", "A5", True, "KC-135"),
+                                  ("ALO2", None, False, "H125"), ("L29B", None, False, "KC-135"), ("BER4", None, False, "amphibian"), ("AN30", None, False, "ATR"), ("F2", "A6", True, "F-18"),      # not drawn: by engines and kind
+                                  (None, "A7", False, "Bell 407"), ("ZZZZ", "A7", False, "Bell 407"), (None, "A1", False, "low wing"), (None, "B2", False, "balloon"), (None, None, False, "A320"), ("", "A0", False, "A320")):
+            self.assertEqual(outlines.find(t, cat, mil), want, (t, cat))
+
+    def test_the_outline_points_the_way_it_flies(self):
+        with tempfile.TemporaryDirectory() as d:
+            def shown(track):
+                c = Canvas(); scenes.draw("overhead", c, 1, {"miles": 2, "bearing": 0, "type": "EC35", "track": track}, Logos(d)); return c.img.crop((2, 2, 38, 38)).tobytes()
+            self.assertEqual(shown(None), shown(45)); self.assertEqual(shown(0), shown(358)); self.assertNotEqual(shown(0), shown(45))      # north is a heading too
 
     def test_odd_data(self):
         with tempfile.TemporaryDirectory() as d:
