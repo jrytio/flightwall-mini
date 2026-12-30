@@ -3,7 +3,7 @@ import asyncio, datetime, json, os, sqlite3, struct, subprocess, sys, tempfile, 
 from unittest import mock
 import aiohttp
 from PIL import Image
-from app import samples, scenes, server, watch
+from app import planes, samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
 from app import airport
 from app.geo import bearing, flown, miles, on_the_way
@@ -263,6 +263,15 @@ class Watching(unittest.TestCase):
 
 
 class Sky(unittest.TestCase):
+    def test_types_by_the_name_everybody_knows(self):
+        for code, said, name in (("B738", "BOEING 737-800", "B737-800"), ("B38M", None, "B737 MAX 8"), ("A320", None, "A320"), ("A388", None, "A380"), ("E75L", "EMBRAER ERJ-170-200 (long wing)", "E175"), ("E290", None, "E190-E2"), ("CRJ7", None, "CRJ-700"),
+                                 ("M20P", None, "Mooney M20"), ("C172", None, "Cessna 172"), ("GLF4", None, "Gulfstream IV"), ("EC45", None, "Airbus H145 heli"),
+                                 ("X", "BOEING 737-800", "B737-800"), ("X", "AIRBUS A-321neo", "A321neo"), ("X", "Airbus  A220-300 ", "A220-300"), ("X", "EMBRAER ERJ-145", "E145"),      # not in the list: what the radar says
+                                 ("X", "BOEING", "BOEING"), ("X", "BOEING E-3 Sentry", "BOEING E-3 Sentry"), ("X", "AIRBUS HELICOPTERS EC-145", "AIRBUS HELICOPTERS EC-145"), ("X", "EMBRAER EMB-505 Phenom 300", "EMBRAER EMB-505 Phenom 300"),
+                                 ("X", "CESSNA 421 Golden Eagle", "CESSNA 421 Golden Eagle"), ("C421", None, "C421"), ("C421", " ", "C421"), (None, None, None)):
+            self.assertEqual(planes.name(code, said), name)
+        self.assertTrue(all(planes.NAMES.values()))
+
     def test_geo(self):
         self.assertAlmostEqual(miles(JFK["lat"], JFK["lon"], LHR["lat"], LHR["lon"]), 3451, delta=20)
         self.assertAlmostEqual(bearing(43, -70, 44, -70), 0, delta=.1)
