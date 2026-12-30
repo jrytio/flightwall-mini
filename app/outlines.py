@@ -147,7 +147,7 @@ def shape(name, parts, codes=""):
 
 
 # airliners with two engines
-shape("A320", airliner(37.6, 35.8, 4), "A320 A20N")
+shape("A320", airliner(37.6, 35.8, 4), "A320 A20N C919 MC23 SU95 E390 KC39 C1 AN72 A743 A148 A158 A178 J728 MRJ7 MRJ9 VF14 TU16")
 shape("A319", airliner(33.8, 35.8, 4), "A318 A319 A19N")
 shape("A321", airliner(44.5, 35.8, 4), "A321 A21N")
 shape("A220", airliner(38.7, 35.1, 3.7, 27, at=.34), "BCS3")
@@ -155,7 +155,7 @@ shape("A220-100", airliner(35, 35.1, 3.7, 27, at=.33), "BCS1")
 shape("B737", airliner(33.6, 35.8, 3.9), "B731 B732 B733 B735 B736 B737 B37M E737")
 shape("B737-800", airliner(39.5, 35.9, 3.9), "B734 B738 B38M P8")
 shape("B737-900", airliner(42.1, 35.9, 3.9), "B739 B39M B3XM")
-shape("B757", airliner(47.3, 38, 3.9, 27, size=1.1, at=.34), "B752")
+shape("B757", airliner(47.3, 38, 3.9, 27, size=1.1, at=.34), "B752 T204")
 shape("B757-300", airliner(54.4, 38, 3.9, 27, size=1.1, at=.35), "B753")
 shape("B767", airliner(54.9, 47.6, 5.1, 33, at=.29), "B762 B763 KC46 E767")
 shape("B767-400", airliner(61.4, 51.9, 5.1, 33, at=.31), "B764")
@@ -313,6 +313,8 @@ def find(code, category=None, military=False):
     by_class = family(c) if c else None
     if by_class == "A320" and military and category != "A3" or by_class and c[1] == "J" and category == "A6":
         return "F-18"       # a jet of the air force that is no airliner
+    if by_class == "low wing" and category == "B1":
+        return "glider"     # one with a motor
     # an old radio says the wrong category now and then, so the type goes first
     return by_class or CATEGORY.get(category) or "A320"
 

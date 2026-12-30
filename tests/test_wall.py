@@ -80,7 +80,7 @@ class Drawing(unittest.TestCase):
 
     def test_which_outline(self):
         for t, cat, mil, want in (("EC35", "A7", False, "H135"), ("EC35", None, False, "H135"), ("EC45", "A1", False, "H145"), ("C172", "A1", False, "high wing"), ("GLF5", "A3", False, "large jet"), ("A388", "A5", False, "A380"), ("K35R", "A5", True, "KC-135"),
-                                  ("ALO2", None, False, "H125"), ("L29B", None, False, "Falcon"), ("NIM", None, True, "KC-135"), ("BER4", None, False, "amphibian"), ("AN30", None, False, "ATR"), ("F100", "A3", False, "MD-80"), ("GA4C", "A3", False, "large jet"), ("C27J", "A3", True, "ATR"), ("E2", "A3", True, "Hawkeye"), ("AMX", "A6", True, "F-18"),      # not drawn: by engines and kind
+                                  ("ALO2", None, False, "H125"), ("L29B", None, False, "Falcon"), ("NIM", None, True, "KC-135"), ("BER4", None, False, "amphibian"), ("AN30", None, False, "ATR"), ("F100", "A3", False, "MD-80"), ("GA4C", "A3", False, "large jet"), ("C27J", "A3", True, "ATR"), ("E2", "A3", True, "Hawkeye"), ("E390", "A4", True, "A320"), ("AS28", "B1", False, "glider"), ("AMX", "A6", True, "F-18"),      # not drawn: by engines and kind
                                   (None, "A7", False, "Bell 407"), ("ZZZZ", "A7", False, "Bell 407"), (None, "A1", False, "low wing"), (None, "B2", False, "balloon"), (None, None, False, "A320"), ("", "A0", False, "A320")):
             self.assertEqual(outlines.find(t, cat, mil), want, (t, cat))
 
