@@ -19,7 +19,7 @@ LHR = {"code": "LHR", "city": "London", "lat": 51.4706, "lon": -0.4619}
 
 
 def source(folder, **settings):
-    s = {"show": {k: True for k in scenes.ALL}, **{k: v for k, v in json.loads(json.dumps(server.DEFAULTS)).items() if k != "show"}, "view": list(watch.WAYS), "high": True, "kinds": {k: True for k in watch.KINDS}, **settings}
+    s = {"show": {k: True for k in scenes.ALL}, **{k: v for k, v in json.loads(json.dumps(server.DEFAULTS)).items() if k != "show"}, "view": list(watch.WAYS), "near": 25, "kinds": {k: True for k in watch.KINDS}, **settings}
     return Sources({"stories": {"url": "http://stories:5057"}, "lat": 42.37, "lon": -70.97, "airport": BOS}, s, State(), Store(os.path.join(folder, "w.db")), Logos(os.path.join(folder, "logos")), folder)
 
 
@@ -90,7 +90,7 @@ class Watching(unittest.TestCase):
     HOME = (34.0, -77.9)
 
     def settings(self, **more):
-        return {**json.loads(json.dumps(server.DEFAULTS)), "near": 15, **more}
+        return {**json.loads(json.dumps(server.DEFAULTS)), **more}
 
     def test_kinds(self):
         for t, cat, want in (("B738", "A3", "airliner"), ("BCS3", "A3", "airliner"), ("A21N", "A3", "airliner"), ("CRJ9", "A3", "regional"), ("E145", "A3", "regional"), ("E75L", "A3", "regional"), ("E55P", "A2", "jet"), ("C56X", "A2", "jet"), ("GLF5", "A3", "jet"),
@@ -130,15 +130,67 @@ class Watching(unittest.TestCase):
             time.time = real
         return asked[0]
 
-    def test_only_what_is_worth_it(self):
+    def test_filters_only_do_what_they_are_set_to(self):
         with tempfile.TemporaryDirectory() as d:
-            s = source(d, **{k: v for k, v in self.settings().items() if k in ("view", "high", "kinds", "near")})
+            s = source(d, **{**self.settings(), "show": {k: True for k in scenes.ALL}})
             at = lambda hex, t, east, alt, **k: {"hex": hex, "t": t, "lat": 42.37, "lon": -70.97 + east / 51, "alt_baro": alt, "gs": 400, "track": 0, **k}
-            self.look(s, 1000, [at("low", "B738", 8, 9000), at("high", "B738", 8, 36000), at("west", "B738", -8, 9000), at("tiny", "C172", 8, 9000), at("far", "B738", 60, 9000), at("neat", "B77W", -100, 36000),
-                                at("sos", "B738", 100, 36000, squawk="7700"), at("army", "C130", 100, 20000, dbFlags=1)])
-            self.assertEqual({p["hex"] for p in s.state.planes}, {"low", "neat", "sos"})
-            self.assertEqual([a[1]["why"] for a in s.state.alerts if a[0] == "rare"], ["Emergency 7700"])
-            s.settings["high"] = True; s.settings["kinds"]["small"] = True; self.look(s, 1070, [at("high", "B738", 8, 36000), at("tiny", "C172", 8, 9000)]); self.assertEqual({p["hex"] for p in s.state.planes}, {"high", "tiny"})
+            sky = [at("low", "B738", 8, 9000), at("high", "B738", 8, 36000), at("west", "B738", -8, 9000), at("tiny", "C172", 8, 9000), at("far", "B738", 100, 36000), at("neat", "B77W", -100, 36000), at("sos", "B738", 101, 36000, squawk="7700"), at("out", "B738", 190, 36000)]
+            clock = [1000]
+            def passed(**k):
+                s.settings.update(k); clock[0] += 70; self.look(s, clock[0], sky); return {p["hex"] for p in s.state.planes}
+            always = {"neat", "sos"}
+            self.assertEqual(passed(), always | {"low", "high", "west", "far"})               # no limits but the radius and the kinds
+            self.assertEqual(passed(near=15), always | {"low", "high", "west"}); self.assertEqual(passed(near=200, highest=18000), always | {"low", "west"})
+            self.assertEqual(passed(highest=45000, lowest=10000), always | {"high", "far"}); self.assertEqual(passed(lowest=0, only_seen=True), always | {"low", "high"})
+            self.assertEqual(passed(only_seen=False, kinds={"small": True}), always | {"tiny"})
+
+    def test_who_goes_first(self):
+        p = lambda hex, away, t="B738", **k: {"hex": hex, "miles": away, "type": t, "squawk": None, "friend": False, "favorite": None, "neat": None, "visible": False, "military": False, **k}
+        sky = [p("near", 5), p("seen", 9, visible=True), p("army", 60, military=True), p("neat", 90, neat="787"), p("fav", 140, favorite="BA117"), p("sos", 149, squawk="7700"), p("new", 120)]
+        since = {"near": 1, "seen": 5, "army": 3, "neat": 2, "fav": 1, "sos": 1, "new": 9}
+        by = lambda first: [x["hex"] for x in sorted(sky, key=lambda x: watch.place(x, {"first": first}, since[x["hex"]]))]
+        self.assertEqual(by("interesting"), ["sos", "fav", "neat", "army", "seen", "near", "new"]); self.assertEqual(by("newest"), ["sos", "fav", "new", "seen", "army", "neat", "near"])
+
+    def test_favorites(self):
+        self.assertEqual(watch.names("ba 117, A388 n123ab;MD-11\nba117 F 16, x, BA117 UAE 231"), ["BA117", "A388", "N123AB", "MD11", "F16", "UAE231"])
+        s = {"favorites": ["BA117", "A380", "N123AB", "UAE231"]}; p = lambda **k: {"type": None, "callsign": None, "reg": None, **k}
+        self.assertEqual([watch.favorite(p(**k), s, {"BA117": "BAW117"}) for k in ({"callsign": "BAW117"}, {"type": "A388"}, {"reg": "N123AB"}, {"callsign": "UAE231"}, {"callsign": "BAW118", "type": "B738", "reg": "G-ABCD"}, {})], ["BA117", "A380", "N123AB", "UAE231", None, None])
+        with tempfile.TemporaryDirectory() as d:
+            s = source(d, view=["E"], favorites=["BA117", "B738"], kinds={}); asked = []
+            async def route(cs):
+                asked.append(cs)
+                if len(asked) == 1: raise OSError("no")
+                return {"number": "BA117", "callsign": "BAW117", "airline": "British Airways", "icao": "BAW", "from": LHR, "to": JFK, "legs": []}
+            async def look(now):
+                real = time.time; time.time = lambda: now
+                try: return await s.wished()
+                finally: time.time = real
+            s.route = route
+            self.assertEqual([asyncio.run(look(n)) for n in (1000, 1012, 1700)], [{}, {}, {"BA117": "BAW117"}]); self.assertEqual(asked, ["BA117", "BA117"])      # a type is no flight, and a no is not asked again at once
+            at = lambda sec: {"hex": "f", "t": "B738", "lat": 41.4 + 480 * 1.15078 / 69.09 * sec / 3600, "lon": -70.6, "alt_baro": 38000, "gs": 480, "track": 0}
+            for n, sec in ((2000, 0), (2070, 70), (2140, 140)): self.look(s, n, [at(sec)])
+            self.assertEqual([a[0] for a in s.state.alerts], ["favorite"]); self.assertIn("coming", s.state.alerts[0][1])
+            s.state.alerts.clear(); self.look(s, 2400, [at(400)]); self.look(s, 2470, [at(420)]); self.assertEqual([a[0] for a in s.state.alerts], ["favorite"]); self.assertNotIn("coming", s.state.alerts[0][1])
+            s.state.alerts.clear(); s.state.alert("rare", {}); s.state.alert("doorbell", {}); s.state.alert("favorite", {}); self.assertEqual([a[0] for a in s.state.alerts], ["doorbell", "favorite", "rare"])
+
+    def test_a_crowd_gets_few_lookups(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = source(d, near=200, round=60, stay=10); asked = []
+            crowd = [{"hex": f"h{i}", "flight": f"DAL{i}", "t": "B738", "lat": 42.4 + i / 100, "lon": -70.9, "alt_baro": 30000, "gs": 400, "track": 0} for i in range(1, 101)]
+            async def ask(kind, what): asked.append((kind, what))
+            async def go():
+                async def get(url, **k): return {"ac": crowd}
+                async def route(cs): asked.append(cs); s.store.keep_route(cs, None)
+                async def airline(i): return None
+                s.get, s.route, s.airline, s.radar_last = get, route, airline, -9
+                await s.sky()
+            asyncio.run(go()); self.assertEqual((len(s.state.planes), len(asked)), (100, 8)); self.assertEqual(sum(p["chosen"] for p in s.state.planes), 8)
+
+    def test_landed_planes_do_not_fly_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = source(d, near=200); at = lambda hex, north: {"hex": hex, "t": "B738", "lat": 42.37 + north / 69, "lon": -70.97, "alt_baro": 3000, "gs": 100, "track": 0}
+            self.look(s, 1000, [at("by", 5), at("off", 100)]); self.assertEqual({p["hex"] for p in s.state.planes}, {"by", "off"})
+            self.look(s, 1012, []); self.assertEqual({p["hex"] for p in s.state.planes}, {"off"})
 
     def test_a_heads_up_and_then_in_view(self):
         with tempfile.TemporaryDirectory() as d:
@@ -156,7 +208,7 @@ class Watching(unittest.TestCase):
             json.dump({"lat": 42, "lon": -71}, open(d + "/config.json", "w")); json.dump({"radius": 15, "kinds": {"jet": True, "x": 1}}, open(d + "/settings.json", "w"))
             was, server.DATA = server.DATA, d
             try:
-                s = server.Wall().settings; self.assertEqual((s["near"], s["radius"], s["kinds"]["jet"], s["kinds"]["small"], "x" in s["kinds"]), (15, 150, True, False, False))
+                s = server.Wall().settings; self.assertEqual((s["near"], s["radius"], s["kinds"]["jet"], s["kinds"]["small"], "x" in s["kinds"]), (200, 150, True, False, False))
                 json.dump({"radius": 60, "near": 5}, open(d + "/settings.json", "w")); s = server.Wall().settings; self.assertEqual((s["near"], s["radius"]), (5, 60))
             finally:
                 server.DATA = was
@@ -181,8 +233,8 @@ class Sky(unittest.TestCase):
             async def airline(i): return None
             s.get, s.route, s.airline = get, route, airline
             asyncio.run(s.sky())
-            self.assertEqual([p["hex"] for p in s.state.planes], ["a4", "a1"])
-            self.assertNotIn("been", s.state.planes[1])
+            self.assertEqual([p["hex"] for p in s.state.planes], ["a1", "a4"])
+            self.assertNotIn("been", s.state.planes[0])
             self.assertEqual([a[1]["why"] for a in s.state.alerts], ["777 in view", "Military overhead"])
             self.assertNotIn("42.37/", asked[0]); self.assertIn("lat/42.362/lon/-71.0079/", asked[0])
             asyncio.run(s.sky()); self.assertEqual(len(s.state.alerts), 2)
@@ -404,6 +456,21 @@ class InTurn(unittest.TestCase):
             # the bell also cuts into other news, which then comes back; a screen that lost its subject doesn't
             w.state.alert("started", {"who": "Ann", "title": "Dune"}, 9); go(4); w.state.alert("doorbell", {}, 12); w.state.planes = [plane("a")]
             self.assertEqual(go(12 + 5 + 2), [("doorbell", "", "n", 12), ("started", "", "n", 5), ("home", "", "l", 2)])
+
+    def test_a_round_never_takes_longer_than_asked(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d, order=["overhead", "home"], stay=15, round=60, show={"airport": False})
+            w.state.planes = [{"hex": str(i), "miles": 2, "bearing": 10, "type_name": "Boeing"} for i in range(40)]
+            self.assertEqual((w.fit()[0], w.fit()[1]["overhead"], w.round()), (15, 3, 60))
+            self.assertEqual([x[:2] for x in go(119)], [("overhead", "0"), ("overhead", "1"), ("overhead", "2"), ("home", "")] * 2)      # the first ones, not whoever waited longest
+            w.settings["round"] = 180; self.assertEqual((w.fit()[1]["overhead"], w.round()), (11, 180))
+            w.state.planes = w.state.planes[:2]; self.assertEqual(w.round(), 45)                       # few planes: a short round, nobody comes twice
+            # so many other screens that they fill the round by themselves
+            w.state.planes = [{"hex": str(i), "miles": 2, "bearing": 10} for i in range(40)]
+            w.state.people = [{"who": "A" + str(i), "number": "X1", "day": "TODAY", "sort": 0, "part": .5} for i in range(5)]; w.state.on = {"plex": [{"key": str(i)} for i in range(5)]}
+            for whole in (60, 90, 120, 180):
+                for stay in (5, 15, 60):
+                    w.settings.update(round=whole, stay=stay); self.assertLessEqual(w.round(), whole, (whole, stay)); self.assertGreaterEqual(w.fit()[1]["overhead"], 1)
 
     def test_old_news_and_what_is_already_up_is_no_news(self):
         with tempfile.TemporaryDirectory() as d:

@@ -118,6 +118,7 @@ class Canvas:
         self.img = Image.new("RGB", (W, H))
         self.d = ImageDraw.Draw(self.img)
         self.moving = False   # a scene sets this when it wants to be drawn again right away
+        self.clock = True     # a scene without room for the time in the corner clears this
         self.corner, self.inset = (0, 0, 0), 0      # what is behind the clock in the upper right, and how far it keeps from the edge
 
     def text(self, x, y, text, name=SMALL, color=WHITE, anchor="l", room=None):

@@ -22,12 +22,12 @@ ADSB = "https://opendata.adsb.fi/api"   # one request a second, personal use, wa
 ROUTES = "https://api.adsbdb.com/v0"
 LEGS = "https://vrs-standing-data.adsb.lol/routes"
 WIDE = 60                                  # seconds between two looks at the whole radius
-EMERGENCY = {"7500": "Hijack code 7500", "7600": "Lost radio 7600", "7700": "Emergency 7700"}
+LOOKUPS = 8                                # new flights we ask the route of at one look; the others are asked at the next
 
 
 class State:
     def __init__(self):
-        self.planes = []        # overhead, nearest first
+        self.planes = []        # those that pass the filters, whoever goes first in front
         self.on = {}            # what is playing: app -> list
         self.rows = {}          # arrivals at home: app -> list
         self.people = []        # followed flights
@@ -42,7 +42,8 @@ class State:
         """News, to be shown right away. The door comes first; of planes and new arrivals one at a time is enough."""
         if scene in ("new_plane", "arrived") and any(a[0] == scene for a in self.alerts):
             return
-        self.alerts.insert(0 if scene == "doorbell" else len(self.alerts), (scene, data, seconds, time.time()))
+        door = sum(a[0] == "doorbell" for a in self.alerts)
+        self.alerts.insert(0 if scene == "doorbell" else door if scene == "favorite" else len(self.alerts), (scene, data, seconds, time.time()))
 
     @property
     def sessions(self):
@@ -106,6 +107,8 @@ class Sources:
         self.over = None         # planes over the house at the last look
         self.wide = (0, [])      # the last look at the whole radius: when, and what was there
         self.asked_wide = 0
+        self.since = {}          # hex -> when it passed the filters first, and last
+        self.unsure = {}         # flights we could not look up -> when to try again
         self.expected = {}       # neat planes that will come into view: hex -> (how many looks in a row, when)
         self.here = {}           # app -> what had arrived at the last look
         self.library = []
@@ -175,7 +178,7 @@ class Sources:
         what is there already isn't news."""
         self.state.planes = []
         self.state.on.clear()
-        self.wide, self.asked_wide, self.expected = (0, []), 0, {}
+        self.wide, self.asked_wide, self.expected, self.since = (0, []), 0, {}, {}
         self.over = self.playing = self.rang = self.stories.before = None
         self.airport.craft = {}
 
@@ -273,7 +276,7 @@ class Sources:
         ap, home, set_ = self.airport.near, (self.cfg["lat"], self.cfg["lon"]), self.settings
         off = miles(ap["lat"], ap["lon"], *home)
         circle = lambda reach: min(250, int(off + reach) // 5 * 5 + 10)
-        close, far = circle(max(set_["near"], set_["see"])), circle(set_["radius"])
+        close, far = circle(min(set_["see"], set_["radius"])), circle(set_["radius"])
         if self.airport.here["code"] == ap["code"]:
             close = max(close, 35)
         ask = lambda dist: self.radar(f"v3/lat/{ap['lat']}/lon/{ap['lon']}/dist/{dist}")
@@ -290,14 +293,16 @@ class Sources:
         here = {a["hex"] for a in found}
         aged = now - self.wide[0]
         if 0 < aged < 3 * WIDE and far > close:
-            found = found + [self.later(a, aged) for a in self.wide[1] if a["hex"] not in here and a.get("t") and watch.neat(a["t"], set_)]
-        out, friends = [], {x for f in self.state.people for x in (f.get("callsign"), f.get("reg")) if x}
+            # not those that should be in the close look by now: they landed, or nobody hears them any more
+            edge = close * 1.15 - 3
+            found = found + [a for a in (self.later(a, aged) for a in self.wide[1] if a["hex"] not in here) if a.get("lat") is not None and miles(ap["lat"], ap["lon"], a["lat"], a["lon"]) > edge]
+        out, friends, flights = [], {x for f in self.state.people for x in (f.get("callsign"), f.get("reg")) if x}, await self.wished()
         for a in found:
             alt = a.get("alt_baro")
             if alt == "ground" or alt is None or a.get("lat") is None or a.get("seen_pos", 0) > 40 or a.get("t") in ("TWR", "GND"):
                 continue
             away = miles(*home, a["lat"], a["lon"])
-            if away > max(set_["radius"], set_["near"]):
+            if away > set_["radius"]:
                 continue
             callsign = (a.get("flight") or "").strip() or None
             p = {"hex": a["hex"], "callsign": callsign, "reg": a.get("r"), "type": a.get("t"), "type_name": planes.name(a.get("t"), a.get("desc")),
@@ -305,32 +310,62 @@ class Sources:
                  "miles": away, "bearing": bearing(*home, a["lat"], a["lon"]), "squawk": a.get("squawk"), "military": bool((a.get("dbFlags") or 0) & 1), "owner": a.get("ownOp"),
                  "lat": a["lat"], "lon": a["lon"], "kind": watch.kind(a), "neat": watch.neat(a.get("t"), set_)}
             p["visible"] = watch.visible(set_, away, p["bearing"], p["alt"])
-            keep = p["neat"] or away <= set_["near"] and friends & {callsign, p["reg"]} or p["squawk"] in EMERGENCY or watch.wanted(p, set_)
-            if not keep:
-                continue
-            if callsign and re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", callsign) and not p["military"]:
-                p["logo"] = await self.airline(callsign[:3])
-                r = await self.route(callsign)
+            p["friend"], p["favorite"] = away <= set_["see"] and bool(friends & {callsign, p["reg"]}), watch.favorite(p, set_, flights)
+            if p["neat"] or p["friend"] or p["favorite"] or p["squawk"] in watch.EMERGENCY or watch.wanted(p, set_):
+                self.since[p["hex"]] = (self.since.get(p["hex"], (now,))[0], now)
+                out.append(p)
+        self.since = {h: x for h, x in self.since.items() if now - x[1] < 600}
+        out.sort(key=lambda p: watch.place(p, set_, self.since[p["hex"]][0]))
+        # only for those that can get a turn we ask where they go
+        room, new = set_["round"] // set_["stay"] + 2, 0
+        for i, p in enumerate(out):
+            p["chosen"] = i < room
+            callsign, away = p["callsign"], p["miles"]
+            if (p["chosen"] or p["neat"] or p["favorite"]) and callsign and re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", callsign) and not p["military"]:
+                p["logo"], r = None, None
+                if self.store.route(callsign)[0] or new < LOOKUPS:
+                    new += not self.store.route(callsign)[0]
+                    p["logo"], r = await self.maybe(self.airline, callsign[:3]), await self.maybe(self.route, callsign)
                 if r:
                     p.update(airline=r["airline"], number=r["number"])
-                    r = self.leg(r, a["lat"], a["lon"], alt, p["track"], p["climb"])
+                    r = self.leg(r, p["lat"], p["lon"], p["alt"], p["track"], p["climb"])
                     if r:
                         p.update({"from": r["from"], "to": r["to"]})
                 # the timetable of the airport knows better: regional airlines fly under the number of a big one
                 x = self.airport.about(callsign, p["reg"])
                 if x.get("icao"):
-                    p["logo"] = await self.airline(x["icao"]) or p["logo"]
+                    p["logo"] = await self.maybe(self.airline, x["icao"]) or p["logo"]
                 p.update(x)
-            if p["neat"]:
+            if p["neat"] or p["favorite"]:
                 self.plan(p, home, now)
-            new_type = away <= set_["near"] and self.store.saw(p)
+            new_type = away <= set_["see"] and self.store.saw(p)      # the log is of what came close, whatever the filters let through
             p["told"] = self.notice(p, new_type)
-            out.append(p)
         self.expected = {h: x for h, x in self.expected.items() if now - x[1] < 180}
-        self.state.planes = sorted(out, key=lambda p: (not p["visible"], p["miles"]))
+        self.state.planes = out
         self.newcomers()
         n, rare = self.store.counts(), sum(bool(p["neat"]) for p in out)
-        return f"{len(out)} worth showing now, {rare} of them neat. {n['today']} came close today"
+        return f"{len(out)} pass the filters now, {rare} of them neat. {n['today']} came close today"
+
+    async def maybe(self, ask, what):
+        """A route or logo that can't be had now is no reason to show no planes at all."""
+        if self.unsure.get(what, 0) > time.time():
+            return None
+        try:
+            return await ask(what)
+        except Exception as e:
+            print("no answer about", what, type(e).__name__, e, flush=True)
+            self.unsure[what] = time.time() + 600
+            return None
+
+    async def wished(self):
+        """Flight numbers among the favorites, and what those planes call themselves: "BA117" -> "BAW117"."""
+        out = {}
+        for f in self.settings["favorites"]:
+            if re.fullmatch(r"[A-Z0-9]{2,3}\d{1,4}[A-Z]?", f) and not f.startswith("N") and not watch.is_type(f):
+                r = await self.maybe(self.route, f)
+                if r:
+                    out[f] = r["callsign"]
+        return out
 
     @staticmethod
     def heading(a):
@@ -346,7 +381,7 @@ class Sources:
         return {**a, "lat": lat, "lon": lon}
 
     def plan(self, p, home, now):
-        """For a neat plane: when it is nearest, and whether it is still on its way into view."""
+        """For a neat plane or a favorite: when it is nearest, and whether it is still on its way into view."""
         to = p.get("to") or {}
         x = watch.ahead(p, home, self.settings, to if to.get("lat") is not None else None)
         if not x:
@@ -361,7 +396,7 @@ class Sources:
 
     def newcomers(self):
         """A plane that wasn't there a moment ago is news, unless we just said something else about it."""
-        fresh = [p for p in self.state.planes if p.get("visible", True) and self.once(("plane", p["hex"]), 1) and self.over is not None and not p["told"]]
+        fresh = [p for p in self.state.planes if p.get("visible", True) and p.get("chosen", True) and self.once(("plane", p["hex"]), 1) and self.over is not None and not p["told"]]
         self.over = True
         if fresh and self.settings["show"]["new_plane"]:
             self.state.alert("new_plane", fresh[0], max(8, min(20, self.settings["stay"])))
@@ -385,16 +420,21 @@ class Sources:
                     return True
                 return False
         why = None
-        close = p["miles"] <= self.settings["near"]
-        if p["squawk"] in EMERGENCY:
-            why = EMERGENCY[p["squawk"]]
-        elif p.get("neat"):
+        close = p["miles"] <= self.settings["see"]
+        if p.get("favorite") and on["favorite"] and (p.get("coming") or p["visible"]) and self.once(("favorite", p["hex"], p["visible"]), 6):
+            self.state.alert("favorite", p, 17)
+            return True
+        if p["squawk"] in watch.EMERGENCY:
+            why = watch.EMERGENCY[p["squawk"]]
+        elif p.get("favorite") and on["favorite"]:
+            return False
+        elif p.get("neat") or p.get("favorite"):
             if p.get("coming"):
                 if on["coming"] and self.once(("coming", p["hex"]), 3):
                     self.state.alert("coming", p, 14)
                     return True
                 return False
-            why = f"{p['neat']} in view" if p["visible"] else None
+            why = f"{p['neat'] or p['favorite']} in view" if p["visible"] else None
         elif not close:
             why = None
         elif p["military"]:

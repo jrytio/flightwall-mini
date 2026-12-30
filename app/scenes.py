@@ -164,6 +164,28 @@ def coming(c, t, d, logos):
     _flies(c, 61, d)
 
 
+def favorite(c, t, d, logos):
+    """The alarm for a favorite: the whole wall flashes while a plane flies across, then lights run around what there is to know.
+    Slow enough not to bother anybody who can't stand flashing lights: under two a second."""
+    if t < 3.2:
+        on = t % 0.8 < 0.4
+        back, ink = (AMBER, (0, 0, 0)) if on else ((0, 0, 0), AMBER)
+        c.moving, c.clock = True, False
+        c.d.rectangle((0, 0, W, H), fill=back)
+        for text, y, name in (("Your favorite", 13, SMALL), (d.get("favorite") or "", 36, _big(d.get("favorite") or "", W - 6, LARGE, BIG, MEDIUM)), ("is on its way" if d.get("coming") else "is in view", 60, SMALL)):
+            c.text(W // 2, y, text, name, ink, "m")
+        c.d.line((0, 44, int(W * t / 3.2), 44), fill=ink)
+        x = int(-12 + (W + 12) * t / 3.2)
+        c.d.polygon([(x + 12, 44), (x + 4, 42), (x, 38), (x + 1, 44), (x, 50), (x + 4, 46)], fill=ink)
+        return
+    (coming if d.get("coming") and d.get("nearest") else overhead)(c, t - 3.2, d, logos)
+    c.moving, px, step = True, c.img.load(), int(t * 8)
+    edge = [(x, 0) for x in range(W)] + [(W - 1, y) for y in range(H)] + [(x, H - 1) for x in range(W - 1, -1, -1)] + [(0, y) for y in range(H - 1, -1, -1)]
+    for i, (x, y) in enumerate(edge):
+        if (i - step) % 12 < 6 and px[x, y] == (0, 0, 0):
+            px[x, y] = AMBER
+
+
 def friend_overhead(c, t, d, logos):
     """Someone you know is in the plane above the house."""
     c.frame(AMBER if blink(t, 0.8) or t > 4 else FAINT)
@@ -887,14 +909,14 @@ def setup(c, t, d, logos):
         c.text(68, y, line, name, color, room=60)
 
 
-ALL = {f.__name__: f for f in (coming, overhead, new_plane, friend_overhead, rare, tracked, pickup, started, playing, board, arrived, airport, doorbell, santa, home, setup)}
+ALL = {f.__name__: f for f in (coming, favorite, overhead, new_plane, friend_overhead, rare, tracked, pickup, started, playing, board, arrived, airport, doorbell, santa, home, setup)}
 
 
 def draw(name, c, t, d, logos):
     """The screen, with the time in its upper right corner. The clock and Santa have their own, and the Wi-Fi code no room for one."""
     if name in ALL:
         ALL[name](c, t, d, logos)
-    if name in ("home", "santa", "setup"):
+    if name in ("home", "santa", "setup") or not c.clock:
         return
     text, x, y = clock(d.get("now") or time.time())[:-3], W - 1 - c.inset, 9 + c.inset
     c.d.rectangle((x - width(text, SMALL) - 2, y - 8, x, y), fill=c.corner)

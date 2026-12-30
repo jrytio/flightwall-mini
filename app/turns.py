@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, field
 
 TURNS = ["santa", "coming", "overhead", "airport", "playing", "tracked", "pickup", "board", "home"]
-NEWS = ["new_plane", "rare", "friend_overhead", "started", "arrived", "doorbell"]
+NEWS = ["favorite", "new_plane", "rare", "friend_overhead", "started", "arrived", "doorbell"]
 MOST = {"playing": 3, "pickup": 3, "santa": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news
 
@@ -41,10 +41,10 @@ class Line:
         self.last = {k: at for k, at in self.last.items() if now - at < 6 * 3600}
         self.last[key, id] = now
 
-    def next(self, order, items):
+    def next(self, order, items, most=MOST):
         """`items(key)` gives the screens of that kind there are right now. Those that waited longest come first."""
         for _ in range(len(order) + 1):
-            if self.at in order and len(self.had) < MOST.get(self.at, 2):
+            if self.at in order and len(self.had) < most.get(self.at, 2):
                 left = [s for s in items(self.at) if s.id not in self.had]
                 if left:
                     s = min(left, key=lambda s: self.last.get((s.key, s.id), 0))

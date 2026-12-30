@@ -22,7 +22,7 @@ from .snow import LASTS, snowfall
 from .sources import Sources, State, Store
 from .times import is_off
 from .turns import MOST, NEWS, STALE, TURNS, Line, Screen, order
-from .watch import KINDS, NEAT, WAYS
+from .watch import KINDS, NEAT, WAYS, names
 
 DATA = os.environ.get("WALL_DATA", "/data")
 FPS = 12
@@ -30,7 +30,9 @@ DEFAULTS = {
     "show": {k: True for k in TURNS + NEWS}, "order": TURNS, "stay": 15,      # seconds each screen stays
     "names": {}, "dim_for_tv": True, "dim_to": 15, "brightness": 70, "drive": 15, "curb": 15, "airport": "",
     "radius": 150, "neat": ["A380", "A350", "A340", "787", "777", "747", "Oddities"], "neat_more": [], "ahead": 15,     # neat planes: miles, which, minutes of warning
-    "near": 8, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "high": False, "only_seen": True,      # all others
+    "favorites": [],                                                          # types, flight numbers, registrations that raise the alarm
+    "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
+    "round": 120, "first": "interesting",                                     # seconds in which all has its turn, and which planes when not all fit
     "view": ["NE", "E", "SE"], "see": 25,                                     # what can be seen from the house: which sides, how many miles
     "snow": True,                                                             # between the screens, from December to February
     "lights": True,                                                           # behind Santa's sleigh, or sparkles
@@ -49,8 +51,8 @@ class Wall:
         self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds")})
         self.settings["kinds"].update({k: bool(v) for k, v in (saved.get("kinds") or {}).items() if k in KINDS})
         if "radius" in saved and "near" not in saved:
-            # from before there were neat planes: the radius was for everything
-            self.settings.update(near=saved["radius"], radius=DEFAULTS["radius"])
+            # from before there were filters, when a small radius was the only way to see less
+            self.settings["radius"] = DEFAULTS["radius"]
         self.settings["order"] = order(self.settings["order"])
         with open(os.path.join(DATA, "config.json")) as f:
             self.cfg = json.load(f)
@@ -83,9 +85,9 @@ class Wall:
 
     # ---- what comes next ----
 
-    def screens(self, key):
+    def screens(self, key, stay=None):
         """What there is to show right now of one kind."""
-        s, now, stay = self.state, time.time(), self.settings["stay"]
+        s, now, stay = self.state, time.time(), stay or self.settings["stay"]
         if not self.settings["show"][key]:
             return []
         one = lambda id, data, seconds=stay: Screen(key, id, data, seconds)
@@ -97,7 +99,7 @@ class Wall:
             city = [one("city", {**d, "view": "city"}, 13)] if d and d["phase"] == "there" else []      # as long as he is there
             return [one("", d), one("globe", {**d, "view": "globe"}, max(stay, 20)), *city] if d else []       # the globe needs a moment for his trip
         if key == "overhead":
-            return [one(p["hex"], p) for p in [p for p in s.planes if not p.get("coming")][:6]]
+            return [one(p["hex"], p) for p in s.planes if not p.get("coming")]
         if key == "coming":
             return [one(p["hex"], p) for p in sorted((p for p in s.planes if p.get("coming")), key=lambda p: p["nearest"]["at"])[:4]]
         if key == "playing":
@@ -122,9 +124,23 @@ class Wall:
             return out
         return [one("", self.weather())]
 
+    def fit(self):
+        """What goes into one round, so that it takes no longer than asked for: (seconds a screen stays, how many of each kind).
+        The planes fill what the other screens leave. When those leave nothing, everything gets shorter, and then only one of a kind."""
+        want, whole = self.settings["stay"], self.settings["round"]
+        planes = len(self.screens("overhead"))
+        for one, least in ((False, 8), (True, 5)):
+            most = {k: 1 if one else MOST.get(k, 2) for k in TURNS}
+            for stay in range(want, min(want, least) - 1, -1):
+                left = whole - sum(s.seconds for k in TURNS if k != "overhead" for s in self.screens(k, stay)[:most[k]])
+                if left >= (stay if planes else 0):
+                    return stay, {**most, "overhead": min(planes, int(left // stay))}
+        return stay, {**most, "overhead": min(planes, 1)}
+
     def round(self):
         """How long it takes until everything had its turn, in seconds."""
-        return round(sum(s.seconds for k in TURNS for s in self.screens(k)[:MOST.get(k, 2)]))
+        stay, most = self.fit()
+        return round(sum(s.seconds for k in TURNS for s in self.screens(k, stay)[:most[k]]))
 
     def valid(self, s):
         """Whether this screen still has something to say."""
@@ -138,9 +154,11 @@ class Wall:
             scene, d, _, at = a
             if now - at > STALE:
                 return False
+            if scene == "favorite":
+                return d["hex"] in over
             if scene == "coming":
                 return any(p["hex"] == d["hex"] and p.get("coming") for p in self.state.planes)
-            return scene != "new_plane" or d["hex"] in over and not (on and on.key in ("overhead", "new_plane") and on.id == d["hex"])
+            return scene != "new_plane" or d["hex"] in over and not (on and on.key in ("overhead", "new_plane", "favorite") and on.id == d["hex"])
         self.state.alerts[:] = [a for a in self.state.alerts if good(a)]
         return self.state.alerts[0] if self.state.alerts else None
 
@@ -154,13 +172,14 @@ class Wall:
         if news:
             scene, d, seconds, _ = self.state.alerts.pop(0)
             id = d.get("hex") or d.get("id") or ""
-            if scene in ("new_plane", "arrived", "coming"):
-                self.line.shown({"new_plane": "overhead", "arrived": "board"}.get(scene, scene), id)
+            if scene in ("new_plane", "arrived", "coming", "favorite"):
+                self.line.shown({"new_plane": "overhead", "favorite": "overhead", "arrived": "board"}.get(scene, scene), id)
             return Screen(scene, id, d, seconds, "news")
         held, self.held = self.held, None
         if held and self.valid(held):
             return held
-        return self.line.next(self.settings["order"], self.screens) or Screen("blank", seconds=3)
+        stay, most = self.fit()
+        return self.line.next(self.settings["order"], lambda k: self.screens(k, stay)[:most[k]] if k == "overhead" else self.screens(k, stay), most) or Screen("blank", seconds=3)
 
     def aside(self, s, now):
         """Something more urgent comes in. Keep what was on for afterwards, with the time it had left."""
@@ -192,7 +211,7 @@ class Wall:
 
     def fresh(self, s):
         """While a screen is up, keep its numbers live."""
-        if s.key in ("overhead", "new_plane", "coming"):
+        if s.key in ("overhead", "new_plane", "coming", "favorite"):
             return next((p for p in self.state.planes if p["hex"] == s.id), s.data)
         if s.key == "airport":
             return {**s.data, "code": self.src.airport.here["code"], "rows": self.state.airport.get(s.id, [])}
@@ -339,7 +358,7 @@ class Wall:
                 "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "stories": self.src.stories.asks, "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
                 "santa": self.where_santa(), "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
                 "walls": [{k: l[k] for k in ("version", "signal", "since", "free", "low")} for l in self.links.values()],
-                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "coming": self.on_the_way(), "playing": len(self.state.sessions), "board": [sum(c["rank"] == k for c in self.state.cards) for k in (0, 1, 2)], "tracked": len(self.state.people)},
+                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "coming": self.on_the_way(), "playing": len(self.state.sessions), "board": [sum(c["rank"] == k for c in self.state.cards) for k in (0, 1, 2)], "tracked": len(self.state.people)},
                 "seen": self.src.store.counts(), "people": [{k: p.get(k) for k in ("who", "number", "part", "lands", "status", "day")} for p in self.state.people]}
 
     async def tell(self):
@@ -526,7 +545,7 @@ async def settings(request):
     for k, v in (b.get("show") or {}).items():
         if k in DEFAULTS["show"]:
             s["show"][k] = bool(v)
-    for k, low, high in (("radius", 10, 200), ("near", 2, 40), ("see", 2, 60), ("ahead", 2, 30), ("dim_to", 0, 100), ("brightness", 5, 100), ("stay", 5, 60), ("drive", 0, 180), ("curb", 0, 90)):
+    for k, low, high in (("radius", 10, 200), ("near", 2, 200), ("lowest", 0, 45000), ("highest", 0, 45000), ("round", 60, 180), ("see", 2, 60), ("ahead", 2, 30), ("dim_to", 0, 100), ("brightness", 5, 100), ("stay", 5, 60), ("drive", 0, 180), ("curb", 0, 90)):
         if k in b:
             s[k] = max(low, min(high, int(b[k])))
     if "order" in b:
@@ -541,9 +560,13 @@ async def settings(request):
             s[k] = [x for x in known if x in b[k]]
     if isinstance(b.get("neat_more"), str):
         s["neat_more"] = list(dict.fromkeys(re.findall(r"[A-Z0-9]{2,4}", b["neat_more"].upper())))[:30]
+    if isinstance(b.get("favorites"), str):
+        s["favorites"] = names(b["favorites"])
+    if b.get("first") in ("interesting", "newest"):
+        s["first"] = b["first"]
     if isinstance(b.get("kinds"), dict):
         s["kinds"].update({k: bool(v) for k, v in b["kinds"].items() if k in KINDS})
-    for k in ("dim_for_tv", "snow", "lights", "high", "only_seen"):
+    for k in ("dim_for_tv", "snow", "lights", "only_seen"):
         if k in b:
             s[k] = bool(b[k])
     if "airport" in b:

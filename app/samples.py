@@ -28,8 +28,8 @@ def make(name, titles=(), books=(), code="BOS"):
         return [("overhead", {**up, "airline": "British Airways", "logo": "airline:BAW", "number": "BA117", "type_name": "Boeing 777-200", "from": LHR, "to": JFK}),
                 ("overhead", {**up, "airline": "Delta Air Lines", "logo": "airline:DAL", "number": "DL2", "type_name": "Boeing 767-400", "from": LHR, "to": BOS, "alt": 24300, "climb": -1400, "bearing": 60, "miles": 5.1}),
                 ("overhead", {**up, "track": 30, "number": "N20689", "reg": "N20689", "type_name": "Cessna 172", "alt": 2400, "speed": 104, "bearing": 170, "miles": 1.4, "climb": 400})]
-    if name == "coming":
-        return [("coming", {**up, "airline": "Emirates", "logo": "airline:UAE", "number": "UAE231", "type_name": "Airbus A380", "from": LHR, "to": JFK, "track": 30, "bearing": 180, "miles": 118, "now": now, "coming": now + 480,
+    if name in ("coming", "favorite"):
+        return [(name, {**up, "favorite": "A380", "airline": "Emirates", "logo": "airline:UAE", "number": "UAE231", "type_name": "Airbus A380", "from": LHR, "to": JFK, "track": 30, "bearing": 180, "miles": 118, "now": now, "coming": now + 480,
                             "nearest": {"at": now + 720, "miles": 14, "bearing": 90}})]
     if name == "new_plane":
         return [("new_plane", make("overhead")[0][1])]
@@ -74,4 +74,4 @@ def make(name, titles=(), books=(), code="BOS"):
     return []
 
 
-NAMES = ["overhead", "coming", "new_plane", "friend_overhead", "tracked", "pickup", "started", "playing", "board", "arrived", "airport", "rare", "doorbell", "santa", "home", "setup"]
+NAMES = ["overhead", "coming", "favorite", "new_plane", "friend_overhead", "tracked", "pickup", "started", "playing", "board", "arrived", "airport", "rare", "doorbell", "santa", "home", "setup"]

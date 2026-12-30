@@ -1,8 +1,9 @@
-"""Which planes are worth a place on the wall: the neat ones from far away, the others only when they pass the filters.
-Also what can be seen from the house, and when a neat plane is going to be."""
+"""Which planes are worth a place on the wall: favorites and neat ones always, the others when they pass the filters, and who
+goes first when there are too many. Also what can be seen from the house, and when a neat plane is going to be."""
 import math
 import re
 
+from . import planes
 from .geo import bearing, miles
 
 NEAT = {        # what the page offers -> type codes
@@ -13,7 +14,8 @@ NEAT = {        # what the page offers -> type codes
 }
 KINDS = ("airliner", "regional", "jet", "small", "heli", "military")      # everything that isn't neat
 WAYS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-HIGH = 18000            # feet. Above it a plane is on its way from somewhere else to somewhere else
+ANYWHERE, ANY_HEIGHT = 200, 45000      # miles and feet: the end of the slider, where the filter is off
+EMERGENCY = {"7500": "Hijack code 7500", "7600": "Lost radio 7600", "7700": "Emergency 7700"}
 STEP, FAR = 20, 3600    # seconds: how fine and how far we look ahead
 
 AIRLINER = re.compile(r"A3\w\w|A[12]\dN|A2\d\d|BCS\d|B7\w\w|B3[789]M|BLCF|MD\d\d|DC\d\w|E19\d|E29\d|C919|IL96")
@@ -84,4 +86,37 @@ def ahead(p, home, settings, to=None):
 
 def wanted(p, settings):
     """Whether a plane that isn't neat passes the filters."""
-    return bool(settings["kinds"].get(p["kind"]) and p["miles"] <= settings["near"] and (settings["high"] or (p["alt"] or 0) < HIGH) and (not settings["only_seen"] or p["visible"]))
+    return bool(settings["kinds"].get(p["kind"]) and (settings["near"] >= ANYWHERE or p["miles"] <= settings["near"])
+                and p["alt"] >= settings["lowest"] and (settings["highest"] >= ANY_HEIGHT or p["alt"] <= settings["highest"]) and (not settings["only_seen"] or p["visible"]))
+
+
+def names(text):
+    """The favorites typed in on the page: "BA 117, A388 N123AB" -> ["BA117", "A388", "N123AB"]."""
+    out = []
+    for part in re.split(r"[,;\n]+", text.upper()):
+        words = [w for w in (re.sub(r"[^A-Z0-9]", "", w) for w in part.split()) if w]
+        for i, w in enumerate(words):
+            if i and w[0].isdigit() and re.fullmatch(r"[A-Z]{1,3}", words[i - 1]):
+                out[-1] += w        # "BA 117" is one flight
+            else:
+                out.append(w)
+    return list(dict.fromkeys(w for w in out if 2 <= len(w) <= 8))[:30]
+
+
+def is_type(name):
+    """Whether a favorite is a kind of plane, and not a flight."""
+    return name in NEAT or name in planes.NAMES or name in planes.SPECIAL or any(name in types for types in NEAT.values()) or bool(REGIONAL.fullmatch(name) or AIRLINER.fullmatch(name) or JET.fullmatch(name) or HELI.fullmatch(name))
+
+
+def favorite(p, settings, flights):
+    """The favorite this plane is, as it was typed in, or None. `flights` are the callsigns of the flight numbers among them."""
+    reg = re.sub(r"[^A-Z0-9]", "", (p["reg"] or "").upper())
+    return next((f for f in settings["favorites"] if f in (p["type"], p["callsign"], reg) or p["type"] and p["type"] in NEAT.get(f, ()) or p["callsign"] and flights.get(f) == p["callsign"]), None)
+
+
+def place(p, settings, since):
+    """Who goes first when not all of them fit: smaller is sooner."""
+    first = 0 if p["squawk"] in EMERGENCY else 1 if p["friend"] else 2 if p["favorite"] else 3
+    if first == 3 and settings["first"] == "interesting":
+        first = 3 if p["neat"] and p["visible"] else 4 if p["neat"] else 5 if p["military"] or p["type"] in planes.SPECIAL else 6 if p["visible"] else 7
+    return (first, 0 if settings["first"] == "interesting" else -since, p["miles"])

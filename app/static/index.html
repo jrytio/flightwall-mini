@@ -155,11 +155,15 @@ details[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
   <div class="list"><div class="row"><div class="t" id="airportNow"></div><button class="btn" id="airportChange" aria-expanded="false" aria-controls="finder">Change</button></div>
   <div class="finder" id="finder" hidden><input class="in" id="airportQ" type="search" placeholder="City, name or code" aria-label="Find an airport" autocomplete="off" spellcheck="false"><div class="hits" id="hits"></div></div></div>
   <h2>Light</h2><div class="list" id="light"></div>
-  <h2>Neat planes</h2><p class="note">Shown from far away, with a heads-up before they come into view.</p>
+  <h2>Favorites</h2><p class="note">The wall flashes when one of these is on its way into view, and again when you can see it.</p>
+  <div class="list"><div class="pick"><label for="favorites"><b>Planes and flight numbers</b></label><input class="in" id="favorites" placeholder="Like A380, BA117, N747BA" autocomplete="off" autocapitalize="characters" spellcheck="false"></div></div>
+  <h2>Where to look</h2><div class="list" id="area"></div>
+  <h2>Neat planes</h2><p class="note">These pass every filter, with a heads-up before they come into view.</p>
   <div class="list"><div class="pick"><b>Which ones</b><div class="chips" id="neat" role="group" aria-label="Neat planes"></div></div>
   <div class="pick"><label for="neatMore"><b>More types</b></label><input class="in" id="neatMore" placeholder="Type codes, like B762 F16" autocomplete="off" autocapitalize="characters" spellcheck="false"></div></div><div class="list" id="neatly"></div>
   <h2>What you can see from here</h2><div class="list"><div class="pick"><b>Open sides</b><div class="chips" id="view" role="group" aria-label="Open sides"></div></div></div><div class="list" id="sight"></div>
-  <h2>All other planes</h2><p class="note">Only the ones that pass all of this.</p><div class="list"><div class="pick"><b>Kinds</b><div class="chips" id="kinds" role="group" aria-label="Kinds of planes"></div></div></div><div class="list" id="planes"></div>
+  <h2>Filters for all other planes</h2><p class="note">A plane has to pass all of these.</p><div class="list"><div class="pick"><b>Kinds</b><div class="chips" id="kinds" role="group" aria-label="Kinds of planes"></div></div></div><div class="list" id="planes"></div>
+  <h2>When there are too many</h2><p class="note" id="crowd"></p><div class="list"><div class="pick"><b>Who gets a turn</b><div class="chips" id="first" role="group" aria-label="Who gets a turn"></div><span class="note" id="firstNote" style="margin:0"></span></div></div><div class="list" id="whole"></div>
   <h2>Picking someone up</h2><div class="list" id="pick"></div>
   <h2>People</h2>
   <div class="list"><details><summary><div class="t">Names for Plex users<span>What the wall calls them</span></div></summary><div id="names" style="padding-bottom:12px"></div></details></div>
@@ -233,7 +237,7 @@ const counts=(...l)=>l.filter(([n])=>n).map(([n,...w])=>w.length>1?many(n,...w):
 const TURNS={
   santa:["Santa",()=>st.santa||"Back next Christmas"],
   coming:["Neat planes on the way",()=>{const c=st.live.coming||[];return c.length?`${c[0].what}, nearest at ${new Date(c[0].at*1000).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}, ${c[0].miles} mi ${c[0].way}`+(c.length>1?`, and ${c.length-1} more`:""):"None right now"}],
-  overhead:["Planes",()=>live("overhead")?many(live("overhead"),"plane")+" worth showing now":"None right now"],
+  overhead:["Planes",()=>live("overhead")?many(live("overhead"),"plane")+" pass your filters"+(st.live.fits<live("overhead")?`, ${st.live.fits} fit in a round`:""):"None right now"],
   airport:["Airport board",()=>`Arrivals and departures at ${st.airport.code}`],
   playing:["Now playing",()=>live("playing")?many(live("playing"),"person","people")+" on "+apps():"Nobody is on "+apps()],
   tracked:["Followed flights",()=>live("tracked")?many(live("tracked"),"flight"):"Nobody is flying"],
@@ -241,6 +245,7 @@ const TURNS={
   board:["Arrivals at home",()=>counts([st.live.board[0],"on the way"],[st.live.board[1],"new"],[st.live.board[2],"coming up"])||"No new shows, movies or books"],
   home:["Clock and weather",()=>"Always there"]};
 const NEWS={
+  favorite:["Favorite alert",()=>st.settings.favorites.length?"Flashes for "+st.settings.favorites.join(", "):"Pick your favorites in Settings"],
   new_plane:["A plane comes over",()=>"One that passes your filters comes into view"],
   rare:["Neat and rare planes",()=>"A neat one in view, military, emergencies, a type never seen here"],
   friend_overhead:["Someone you know overhead",()=>"When a flight you follow passes by"],
@@ -289,7 +294,8 @@ function drag(e,row){
 
 /* ---- settings ---- */
 const minutes=v=>v+" min", percent=v=>v+"%";
-const SLIDES=[["speed","stay","Each screen stays",5,60,1,v=>v+" s"],["light","brightness","Brightness",5,100,1,percent],["light","dim_to","Brightness while the TV plays",0,100,1,v=>v?v+"%":"off"],["neatly","radius","How far to look for them",10,200,5,v=>v+" mi"],["neatly","ahead","Heads-up before they come into view",2,30,1,minutes],["sight","see","How far you can see a plane",2,60,1,v=>v+" mi"],["planes","near","How close they have to be",2,40,1,v=>v+" mi"],["pick","drive","Drive to the airport",0,180,5,minutes],["pick","curb","From landing to the curb",0,90,5,minutes]];
+const feet=v=>v.toLocaleString()+" ft";
+const SLIDES=[["speed","stay","Each screen stays",5,60,1,v=>v+" s"],["light","brightness","Brightness",5,100,1,percent],["light","dim_to","Brightness while the TV plays",0,100,1,v=>v?v+"%":"off"],["area","radius","Distance from home",10,200,5,v=>v+" mi"],["neatly","ahead","Heads-up before they come into view",2,30,1,minutes],["sight","see","How far you can see a plane",2,60,1,v=>v+" mi"],["planes","near","Farthest away",5,200,5,v=>v>=200?"no limit":v+" mi"],["planes","lowest","Lowest",0,45000,1000,v=>v?feet(v):"no limit"],["planes","highest","Highest",0,45000,1000,v=>v>=45000?"no limit":feet(v)],["whole","round","Longest full round",60,180,10,v=>v+" s"],["pick","drive","Drive to the airport",0,180,5,minutes],["pick","curb","From landing to the curb",0,90,5,minutes]];
 const dim=el("input",{type:"checkbox",className:"switch",id:"dim",onchange:()=>save({dim_for_tv:dim.checked})});
 const lights=el("input",{type:"checkbox",className:"switch",id:"lights",onchange:()=>save({lights:lights.checked})}), lightsRow=el("div",{className:"row",hidden:true},el("label",{className:"t",htmlFor:"lights"},"Christmas lights behind Santa",el("span",{textContent:"Switched off, he leaves sparkles"})),lights);
 const snow=el("input",{type:"checkbox",className:"switch",id:"snow",onchange:()=>save({snow:snow.checked})});
@@ -309,8 +315,11 @@ const NEATS=["A380","A350","A340","A330","787","777","747","767","757","MD-11","
 const chips=(box,list,press)=>{const all=Object.fromEntries(list.map(([k,n])=>[k,el("button",{type:"button",textContent:n,"aria-pressed":"false",onclick:()=>press(k,all[k].getAttribute("aria-pressed")!=="true")})]));$(box).append(...Object.values(all));return on=>{for(const k in all)all[k].setAttribute("aria-pressed",on(k))}};
 const some=k=>(x,yes)=>save({[k]:yes?[...st.settings[k],x]:st.settings[k].filter(y=>y!==x)},true);
 const setNeat=chips("neat",NEATS.map(n=>[n,n]),some("neat")), setView=chips("view",WAYS.map(n=>[n,n]),some("view")), setKinds=chips("kinds",Object.entries(KINDS),(k,yes)=>save({kinds:{[k]:yes}},true));
+const FIRST={interesting:["Most interesting","Favorites first, then neat planes, military and rare ones, those in view, and the nearest of the rest."],newest:["Newest","Favorites first, then the ones that showed up last."]};
+const setFirst=chips("first",Object.entries(FIRST).map(([k,[n]])=>[k,n]),k=>save({first:k},true));
+$("favorites").onchange=()=>save({favorites:$("favorites").value});
 $("neatMore").onchange=()=>save({neat_more:$("neatMore").value});
-const flips=[["only_seen","Only where you can see them","On the open sides, or right above"],["high","Also those passing high over","Above 18,000 feet, on the way to somewhere else"]].map(([k,n,note])=>{const i=el("input",{type:"checkbox",className:"switch",id:k,onchange:()=>save({[k]:i.checked},true)});$("planes").append(el("div",{className:"row"},el("label",{className:"t",htmlFor:k},n,el("span",{textContent:note})),i));return [k,i]});
+const flips=[["only_seen","Only where you can see them","On the open sides, or right above"]].map(([k,n,note])=>{const i=el("input",{type:"checkbox",className:"switch",id:k,onchange:()=>save({[k]:i.checked},true)});$("planes").append(el("div",{className:"row"},el("label",{className:"t",htmlFor:k},n,el("span",{textContent:note})),i));return [k,i]});
 const off=el("input",{type:"checkbox",className:"switch",id:"off",onchange:()=>save({off:off.checked})}), offNote=el("span");
 const hour=k=>{let timer;const i=el("input",{type:"time",className:"in",required:true,oninput:()=>{clearTimeout(timer);timer=setTimeout(()=>{if(i.value)save({[k]:i.value.slice(0,5)},true)},600)},onblur:()=>{if(!i.value&&st)i.value=st.settings[k]}});return i};
 const offFrom=hour("off_from"), offTo=hour("off_to"), hours=el("form",{id:"hours",onsubmit:e=>e.preventDefault()},el("label",{},"Off from",offFrom),el("label",{},"On again at",offTo));
@@ -382,6 +391,8 @@ function update(s){
   parts.round.textContent=`A full round takes about ${s.round<90?Math.round(s.round/5)*5+" seconds":Math.round(s.round/30)/2+" minutes"} right now.`;
   off.checked=on.off; hours.hidden=!on.off; for(const [i,k] of [[offFrom,"off_from"],[offTo,"off_to"]])if(document.activeElement!==i)i.value=on[k];
   offNote.textContent=!on.off?"For the night, or while nobody is home":on.off_from===on.off_to?"Pick two different times":`Every day from ${clock(on.off_from)} to ${clock(on.off_to)}. News and API calls rest too`;
+  setFirst(k=>on.first===k); $("firstNote").textContent=FIRST[on.first][1]; $("crowd").textContent=s.live.overhead>s.live.fits?`${many(s.live.overhead,"plane")} pass your filters right now, and ${s.live.fits} fit in a round.`:s.live.overhead?`${many(s.live.overhead,"plane")} pass your filters right now, and all of them fit.`:"No plane passes your filters right now.";
+  if(document.activeElement!==$("favorites"))$("favorites").value=on.favorites.join(", ");
   setNeat(k=>on.neat.includes(k)); setView(k=>on.view.includes(k)); setKinds(k=>!!on.kinds[k]); for(const [k,i] of flips)i.checked=on[k]; if(document.activeElement!==$("neatMore"))$("neatMore").value=on.neat_more.join(" ");
   dim.checked=on.dim_for_tv; snow.checked=on.snow; lights.checked=on.lights; lightsRow.hidden=!st.santa; for(const [,k] of SLIDES)parts["r-"+k].set(on[k]); parts["r-dim_to"].box.hidden=!on.dim_for_tv;
   $("airportNow").replaceChildren(`${s.airport.city} (${s.airport.code})`,el("span",{textContent:s.airport.name}));
