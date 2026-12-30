@@ -340,7 +340,7 @@ class Sources:
             if away > set_["radius"]:
                 continue
             callsign = (a.get("flight") or "").strip() or None
-            p = {"hex": a["hex"], "callsign": callsign, "reg": a.get("r"), "type": a.get("t"), "type_name": planes.name(a.get("t"), a.get("desc")),
+            p = {"hex": a["hex"], "callsign": callsign, "reg": a.get("r"), "type": a.get("t"), "category": a.get("category"), "type_name": planes.name(a.get("t"), a.get("desc")),
                  "alt": round(max(0, alt) / 100) * 100, "speed": round((a.get("gs") or 0) * 1.15078), "climb": a.get("baro_rate") or a.get("geom_rate") or 0, "track": self.heading(a),
                  "miles": away, "bearing": bearing(*home, a["lat"], a["lon"]), "squawk": a.get("squawk"), "military": bool((a.get("dbFlags") or 0) & 1), "owner": a.get("ownOp"),
                  "lat": a["lat"], "lon": a["lon"], "kind": watch.kind(a), "neat": watch.neat(a.get("t"), set_)}

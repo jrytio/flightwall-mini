@@ -61,7 +61,7 @@ After it the wall goes back to the screen it interrupted, for the time it had le
 
 | Folder | What |
 | --- | --- |
-| `app/` | The server. `sources.py` and `airport.py` get the news, `turns.py` decides whose turn it is, `scenes.py` draws every screen, `static/` is the page |
+| `app/` | The server. `sources.py` and `airport.py` get the news, `turns.py` decides whose turn it is, `scenes.py` draws every screen, `outlines.py` the planes without an airline logo, `static/` is the page |
 | `firmware/` | The wall's own program (C++, PlatformIO), `build.sh` and `usb.sh` |
 | `tools/` | Flighty reader, picture of all screens, fonts for the firmware |
 | `tests/` | `tests.test_wall` for the server, `tests.test_firmware` runs the wall's own C++ against it |
@@ -82,7 +82,7 @@ give it a sample in `app/samples.py`, and put it into the line in `app/turns.py`
 - [HD-WF1-WF2-LED-MatrixPanel-DMA](https://github.com/mrcodetastic/HD-WF1-WF2-LED-MatrixPanel-DMA) for the pins of the board, and
   [ESP32-HUB75-MatrixPanel-DMA](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA) for driving the panel.
 - [adsb.fi](https://adsb.fi/) for plane positions (free for personal use), [adsbdb](https://www.adsbdb.com/) and
-  [VRS standing data](https://github.com/vradarserver/standing-data) for routes,
+  [VRS standing data](https://github.com/vradarserver/standing-data) for routes and for what kind of aircraft a type is,
   [airline-logos](https://github.com/Jxck-S/airline-logos), [OurAirports](https://ourairports.com/data/) for the list of airports.
 - [flighty-mcp](https://github.com/LukasHaas/flighty-mcp) for how to read Flighty's database.
 - [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT, in `firmware/lib`), and the X11

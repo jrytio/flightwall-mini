@@ -221,23 +221,6 @@ def plane(color=WHITE):
     return sprite(PLANE_ROWS, color)
 
 
-@lru_cache(maxsize=8)
-def big_plane(color=SOFT, heading=45, size=52):
-    """For planes without an airline logo; the nose points along `heading`."""
-    s = 8 * size
-    img = Image.new("L", (s, s))
-    d = ImageDraw.Draw(img)
-    def p(*pts):
-        d.polygon([(x * s / 100, y * s / 100) for x, y in pts], fill=255)
-    p((46, 14), (50, 4), (54, 14), (55, 88), (50, 97), (45, 88))
-    p((46, 34), (54, 34), (96, 62), (96, 70), (54, 56), (46, 56), (4, 70), (4, 62))
-    p((46, 76), (54, 76), (70, 88), (70, 94), (50, 88), (30, 94), (30, 88))
-    img = img.rotate(-heading, Image.BICUBIC).resize((size, size), Image.LANCZOS)
-    out = Image.new("RGBA", (size, size), color + (0,))
-    out.putalpha(img)
-    return on_black(out)
-
-
 def on_black(img):
     """LEDs have no grey edges to blend into: soft edges become darker colour, not see-through."""
     base = Image.new("RGBA", img.size, (0, 0, 0, 255))
