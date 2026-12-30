@@ -35,6 +35,7 @@ struct Feed {
   void restart() { have = 0; kind = 0; sliding = 0; redraw = false; }
   // Takes bytes as they come. Stops after a whole picture so it can be shown, and before a change so the old one can be kept; gives back how many bytes it used, or -1 when the stream makes no sense.
   int take(const uint8_t* data, size_t n);
+  bool halfway() const { return kind == 'F' || kind == 'S'; }      // part of a picture is in: not the moment to show it
   // Puts the long lines where they belong at this moment (in milliseconds). True when that changed the picture.
   bool slide(uint32_t now);
 

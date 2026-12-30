@@ -77,7 +77,7 @@ bool Feed::readSlides() {
 }
 
 bool Feed::slide(uint32_t now) {
-  if (kind == 'F' || kind == 'S') return false;      // half a picture is in: wait for the rest
+  if (halfway()) return false;      // half a picture is in: wait for the rest
   if (starting) for (int i = 0; i < sliding; i++) slides[i].began = now - slides[i].began;
   bool changed = redraw;
   for (int i = 0; i < sliding; i++) {

@@ -231,8 +231,8 @@ static void runLive() {
       if (updateWanted(feed.offer)) { server.stop(); change.stop(); updateInstall(feed.offer, canvas); lastTry = 0; fromServer = false; return; }
     }
     if (now - lastData > 15000) server.stop();
-    if (!n && now - lastTold > 5 * MINUTE) { lastTold = now; tellServer(); }
-    if (fromServer && (feed.slide(millis()) || change.on)) show();       // the long lines and a change of screens go on by themselves
+    if (!n && !change.on && now - lastTold > 5 * MINUTE) { lastTold = now; tellServer(); }
+    if (fromServer && (feed.slide(millis()) || (change.on && !feed.halfway()))) show();       // the long lines and a change of screens go on by themselves
     if (!n) delay(2);
     return;
   }
