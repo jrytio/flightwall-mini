@@ -1,26 +1,24 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
 import asyncio, datetime, json, os, sqlite3, subprocess, sys, tempfile, time, unittest, zoneinfo
-import aiohttp
 from PIL import Image
 from app import samples, scenes, server, watch
-from app.cards import cards
 from app.draw import H, W, Canvas, font, logo, rgb565
 from app import airport
 from app.geo import bearing, flown, miles, on_the_way
 from app.logos import Logos
-from app.stories import Stories
-from app.times import seconds, when
+from app.times import when
 from app.sources import Sources, State, Store
 from app.turns import NEWS, TURNS, Line, Screen, order
 
 BOS = {"code": "BOS", "city": "Boston", "lat": 42.3643, "lon": -71.0052}
 JFK = {"code": "JFK", "city": "New York", "lat": 40.6398, "lon": -73.7789}
 LHR = {"code": "LHR", "city": "London", "lat": 51.4706, "lon": -0.4619}
+RARE = {"why": "Rare plane overhead", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
 
 
 def source(folder, **settings):
     s = {"show": {k: True for k in scenes.ALL}, **{k: v for k, v in json.loads(json.dumps(server.DEFAULTS)).items() if k != "show"}, "view": list(watch.WAYS), "near": 25, "kinds": {k: True for k in watch.KINDS}, **settings}
-    return Sources({"stories": {"url": "http://stories:5057"}, "lat": 42.37, "lon": -70.97, "airport": BOS}, s, State(), Store(os.path.join(folder, "w.db")), Logos(os.path.join(folder, "logos")), folder)
+    return Sources({"lat": 42.37, "lon": -70.97, "airport": BOS}, s, State(), Store(os.path.join(folder, "w.db")), Logos(os.path.join(folder, "logos")), folder)
 
 
 class Drawing(unittest.TestCase):
@@ -37,10 +35,8 @@ class Drawing(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             L = Logos(d)
             for scene, data in (("overhead", {"miles": 0.2, "bearing": 0}), ("overhead", {"type_name": "A very long aircraft name that never ends at all", "callsign": "X", "alt": 100}),
-                                ("playing", {"who": "Zoë", "title": "Amélie → 千と千尋の神隠し", "left": None}), ("started", {"who": "A" * 60, "title": "W" * 80}), ("board", {"title": "", "status": "ARRIVED", "at": 0}), ("board", {"title": "W" * 60, "book": True, "status": "IN FLIGHT", "pct": 5, "at": 9e9, "line": "L" * 60, "author": "A" * 60}), ("home", {}), ("airport", {"side": "in", "rows": []}), ("airport", {"side": "out", "code": "BOS", "rows": [{"title": "", "when": "", "status": "?"}]}),
-                                ("playing", {"book": True, "who": "Zoë", "title": "Supercalifragilisticexpialidocious and then some more words to fill it: a novel", "author": "A" * 60, "left": None, "logo": "book:none"}),
-                                ("playing", {"book": True, "who": "", "title": "", "paused": True, "left": 9}), ("started", {"book": True, "who": "A" * 40, "title": "One " * 40}),
-                                ("tracked", {"who": "Ann", "from": JFK, "to": LHR}), ("tracked", {"who": "Ann", "from": JFK, "to": LHR, "status": "cancelled"})):
+                                ("home", {}), ("airport", {"side": "in", "rows": []}), ("airport", {"side": "out", "code": "BOS", "rows": [{"title": "", "when": "", "status": "?"}]}),
+                                ("tracked", {"who": "Zoë → 千と千尋" + "A" * 60, "from": JFK, "to": LHR}), ("tracked", {"who": "Ann", "from": JFK, "to": LHR}), ("tracked", {"who": "Ann", "from": JFK, "to": LHR, "status": "cancelled"})):
                 c = Canvas(); scenes.draw(scene, c, 3, data, L)
 
     def test_no_registration_on_the_wall(self):
@@ -411,10 +407,10 @@ class AtTheAirport(unittest.TestCase):
 
 class InTurn(unittest.TestCase):
     def test_order(self):
-        self.assertEqual(order(["home", "nope", "board", "home"]), ["santa", "home", "board", "coming", "overhead", "airport", "playing", "tracked", "pickup"]); self.assertEqual(order("x"), TURNS)
+        self.assertEqual(order(["home", "nope", "tracked", "home"]), ["santa", "home", "tracked", "coming", "overhead", "airport", "pickup"]); self.assertEqual(order("x"), TURNS)
 
     def test_the_line_goes_round_and_nobody_waits_twice(self):
-        have = {"overhead": "abc", "home": "h", "playing": "1234"}
+        have = {"overhead": "abc", "home": "h", "pickup": "1234"}
         items = lambda k: [Screen(k, x) for x in have.get(k, "")]
         line = Line(); self.assertEqual("".join(line.next(TURNS, items).id for _ in range(12)), "ab123hca412h")
         have.clear(); self.assertIsNone(line.next(TURNS, items))
@@ -449,13 +445,13 @@ class InTurn(unittest.TestCase):
             w.state.planes = [plane("a"), plane("b")]
             self.assertEqual(w.settings["order"][:4], ["santa", "home", "overhead", "coming"]); self.assertEqual(w.round(), 60)
             self.assertEqual(go(28), [("home", "", "l", 20), ("overhead", "a", "l", 8)])
-            w.state.alert("started", {"who": "Ann", "title": "Dune"}, 9); w.state.alert("doorbell", {}, 12); began = w.now.began
-            self.assertEqual(go(21 + 12 + 5), [("doorbell", "", "n", 12), ("started", "", "n", 9), ("overhead", "a", "l", 12), ("overhead", "b", "l", 5)])
+            w.state.alert("rare", RARE, 9); w.state.alert("doorbell", {}, 12); began = w.now.began
+            self.assertEqual(go(21 + 12 + 5), [("doorbell", "", "n", 12), ("rare", "", "n", 9), ("overhead", "a", "l", 12), ("overhead", "b", "l", 5)])
             # what went on under the news has the time it had left, and goes on at the same place
             self.assertEqual(began, 1e6 + 20)
             # the bell also cuts into other news, which then comes back; a screen that lost its subject doesn't
-            w.state.alert("started", {"who": "Ann", "title": "Dune"}, 9); go(4); w.state.alert("doorbell", {}, 12); w.state.planes = [plane("a")]
-            self.assertEqual(go(12 + 5 + 2), [("doorbell", "", "n", 12), ("started", "", "n", 5), ("home", "", "l", 2)])
+            w.state.alert("rare", RARE, 9); go(4); w.state.alert("doorbell", {}, 12); w.state.planes = [plane("a")]
+            self.assertEqual(go(12 + 5 + 2), [("doorbell", "", "n", 12), ("rare", "", "n", 5), ("home", "", "l", 2)])
 
     def test_a_round_never_takes_longer_than_asked(self):
         with tempfile.TemporaryDirectory() as d:
@@ -467,7 +463,7 @@ class InTurn(unittest.TestCase):
             w.state.planes = w.state.planes[:2]; self.assertEqual(w.round(), 45)                       # few planes: a short round, nobody comes twice
             # so many other screens that they fill the round by themselves
             w.state.planes = [{"hex": str(i), "miles": 2, "bearing": 10} for i in range(40)]
-            w.state.people = [{"who": "A" + str(i), "number": "X1", "day": "TODAY", "sort": 0, "part": .5} for i in range(5)]; w.state.on = {"plex": [{"key": str(i)} for i in range(5)]}
+            w.state.people = [{"who": "A" + str(i), "number": "X1", "day": "TODAY", "sort": 0, "part": .5} for i in range(5)]
             for whole in (60, 90, 120, 180):
                 for stay in (5, 15, 60):
                     w.settings.update(round=whole, stay=stay); self.assertLessEqual(w.round(), whole, (whole, stay)); self.assertGreaterEqual(w.fit()[1]["overhead"], 1)
@@ -478,14 +474,14 @@ class InTurn(unittest.TestCase):
             a = {"hex": "a", "miles": 1, "bearing": 1}; w.state.planes = [a]
             self.assertEqual(go(40), [("overhead", "a", "l", 40)])              # nothing else to show: it stays, without starting over
             w.state.alert("new_plane", a, 15); go(1); self.assertEqual((w.now.kind, w.state.alerts), ("live", []))
-            w.state.alert("new_plane", {**a, "hex": "gone"}, 15); w.state.alerts.append(("started", {"who": "x", "title": "y"}, 9, w.clock - 61)); go(1); self.assertEqual((w.now.kind, w.state.alerts), ("live", []))
+            w.state.alert("new_plane", {**a, "hex": "gone"}, 15); w.state.alerts.append(("rare", RARE, 9, w.clock - 61)); go(1); self.assertEqual((w.now.kind, w.state.alerts), ("live", []))
             b = {**a, "hex": "b"}; w.state.planes.append(b); w.state.alert("new_plane", b, 15); w.state.alert("new_plane", a, 15)
             self.assertEqual(go(16)[0], ("new_plane", "b", "n", 15)); self.assertEqual(w.now.id, "a")
             w.settings["show"]["overhead"] = False; w.settled(); go(1); self.assertEqual(w.now.key, "blank")
 
     def test_the_wall_is_off_at_set_hours(self):
         with tempfile.TemporaryDirectory() as d:
-            w, go = self.wall(d, brightness=40, dim_for_tv=False); self.assertFalse(w.off())          # nobody asked for it
+            w, go = self.wall(d, brightness=40); self.assertFalse(w.off())          # nobody asked for it
             def at(text, a, b):
                 w.settings.update(off=True, off_from=a, off_to=b); w.clock = time.mktime(time.strptime("2026-12-23 " + text, "%Y-%m-%d %H:%M")); return w.off()
             self.assertEqual([at(t, "23:00", "07:00") for t in ("22:59", "23:00", "03:00", "06:59", "07:00", "12:00")], [False, True, True, True, False, False])
@@ -608,7 +604,7 @@ class InTurn(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             w, go = self.wall(d, order=["home", "santa"], stay=10, show={"airport": False})
             def change(when, **settings):
-                w.clock, w.now, w.held = time.mktime(when + (0, 0, -1)), None, None; w.settings.update(settings); go(5); w.state.alert("started", {"who": "Ann", "title": "Dune"}, 9); w.drew.clear(); go(4); return [t for k, t in w.drew if k == "home"]
+                w.clock, w.now, w.held, w.last, w.before = time.mktime(when + (0, 0, -1)), None, None, None, None; w.settings.update(settings); go(5); w.state.alert("rare", RARE, 9); w.drew.clear(); go(4); return [t for k, t in w.drew if k == "home"]
             july, january = (2026, 7, 4, 12, 0, 0), (2027, 1, 20, 12, 0, 0)
             # the old screen goes on moving until the snow is over it; without snow it is gone in half a second
             self.assertEqual([change(january), change(july), change(january, snow=False)], [[5 + i / 4 for i in range(10)], [5, 5.25], [5, 5.25]])
@@ -620,7 +616,7 @@ class InTurn(unittest.TestCase):
             async def job(): asked.append(w.clock); return "fine"
             nap = asyncio.sleep
             async def loop(rounds):
-                t = asyncio.create_task(s.keep_doing("plex", job, 5))
+                t = asyncio.create_task(s.keep_doing("weather", job, 5))
                 for _ in range(rounds): await nap(0)
                 t.cancel()
             async def quick(seconds): w.clock += seconds; await nap(0)
@@ -629,11 +625,10 @@ class InTurn(unittest.TestCase):
                 try: asyncio.run(loop(60))
                 finally: asyncio.sleep = nap
             # all night nothing, and from 7:00 on again
-            at("06:59"); s.cfg["tautulli"] = {}; s.cfg["tautulli"] = {"url": "", "key": ""}; first = w.clock + 60
-            s.state.planes = [{"hex": "a", "miles": 1, "bearing": 1}]; s.state.on["plex"] = [{"key": "1"}]; s.over, s.playing, s.airport.craft = True, set(), {"": "BOS", "x": {}}
+            at("06:59"); s.cfg["ha"] = {"url": "", "token": ""}; first = w.clock + 60
+            s.state.planes = [{"hex": "a", "miles": 1, "bearing": 1}]; s.over, s.rang, s.airport.craft = True, False, {"": "BOS", "x": {}}
             run(); self.assertTrue(asked and first <= asked[0] <= first + 2, (asked[:2], first)); self.assertGreater(len(asked), 5)
-            self.assertEqual((s.state.planes, s.state.on, s.over, s.playing, s.airport.craft), ([], {}, None, None, {}))
-            # somebody who was playing all along isn't news in the morning
+            self.assertEqual((s.state.planes, s.over, s.rang, s.airport.craft), ([], None, None, {}))
             at("23:30"); w.now = None; self.assertEqual(go(30), [("home", "", "l", 30)])
             w.queue = samples.make("doorbell"); self.assertEqual(go(9)[0], ("doorbell", "", "s", 9))          # an example still shows on the page
 
@@ -654,6 +649,27 @@ class InTurn(unittest.TestCase):
                     s = await (await save({"off": True, "off_from": "11:30", "off_to": "13:00"})).json(); self.assertTrue(s["off"]); self.assertEqual(json.load(open(d + "/settings.json"))["off_from"], "11:30")
                 server.wall = old
             asyncio.run(run())
+
+    def test_settings_from_before_the_media_screens_went(self):
+        """A file (or a page left open) from when there were Plex, arrivals at home and dimming for the TV: what is gone is dropped, the rest stays."""
+        from aiohttp.test_utils import TestClient, TestServer
+        gone = {"dim_for_tv": True, "dim_to": 0, "names": {"pat": "Pat"}}
+        show = {"playing": True, "board": True, "started": True, "arrived": False, "home": False}
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d, order=["playing", "home", "board", "overhead"], show=show, stay=25, brightness=40, **gone)
+            w.cfg.update({k: {"url": "http://nowhere", "key": "x"} for k in ("tautulli", "sonarr", "radarr", "stories")})
+            self.assertEqual(w.settings["order"], ["santa", "home", "overhead", "coming", "airport", "tracked", "pickup"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
+            self.assertEqual((w.settings["show"]["home"], w.settings["stay"], w.light()), (False, 25, 40)); self.assertFalse(set(gone) & set(w.settings))
+            go(1); json.dumps(w.status())
+            async def run():
+                old, server.wall = server.wall, w
+                app = server.web.Application(middlewares=[server.guard]); app.add_routes(server.routes)
+                async with TestClient(TestServer(app)) as c:
+                    r = await c.post("/api/settings", json={**gone, "show": show, "order": ["board", "overhead"], "stay": 30}, headers={"X-Wall": "1"}); self.assertEqual(r.status, 200)
+                    self.assertEqual([(await c.post("/api/show/" + k, headers={"X-Wall": "1"})).status for k in ("playing", "started", "board", "arrived", "overhead")], [404] * 4 + [200])
+                server.wall = old
+            asyncio.run(run()); kept = json.load(open(d + "/settings.json"))
+            self.assertEqual((set(kept), kept["stay"], set(kept["show"])), (set(server.DEFAULTS), 30, set(TURNS + NEWS)))
 
     def test_only_our_own_names(self):
         for good in ("192.168.1.20:8770", "127.0.0.1", "[fd00::1]:8770", "[::1]", "nas:8770", "localhost:8770", "NAS.local:8770", "nas.lan", "nas.home.arpa", "wall.example.com", "Wall.Example.com:443", "wall.example.com."):
@@ -700,69 +716,6 @@ class InTurn(unittest.TestCase):
 
 
 class People(unittest.TestCase):
-    def test_play_is_news_only_when_it_starts(self):
-        with tempfile.TemporaryDirectory() as d:
-            s = source(d, names={"u1": "Robin"}); s.cfg["tautulli"] = {"url": "", "key": ""}
-            now = []
-            async def get(url, **k): return {"response": {"data": {"sessions": now}}}
-            s.get = get
-            ep = {"session_key": "7", "rating_key": "1", "media_type": "episode", "user": "u1", "friendly_name": "u1", "grandparent_title": "The Bear", "title": "Fishes", "parent_media_index": "2", "media_index": "6",
-                  "state": "playing", "view_offset": "60000", "duration": "1860000", "grandparent_guids": ["tvdb://42"]}
-            s.state.titles = {("tv", "42"): "tv:9"}
-            now[:] = [ep]; asyncio.run(s.plex()); self.assertEqual(s.state.alerts, [])          # was on before we looked
-            self.assertEqual((s.state.sessions[0]["who"], s.state.sessions[0]["left"], s.state.sessions[0]["logo"]), ("Robin", 1800, "tv:9"))
-            now[:] = []; asyncio.run(s.plex()); now[:] = [ep]; asyncio.run(s.plex()); asyncio.run(s.plex())
-            self.assertEqual([a[0] for a in s.state.alerts], ["started"])
-
-    def test_books(self):
-        with tempfile.TemporaryDirectory() as d:
-            s = source(d, names={"pat": "Pat"}); b, now = s.stories, time.time() * 1000
-            self.assertEqual(asyncio.run(b.playing()), "no key yet"); self.assertEqual(b.asks, "key")
-            b.key, on = "stories_x", []
-            one = {"user": "pat", "userKey": "u1", "itemId": "a-1", "title": "Dune: Book One", "author": "Frank Herbert", "cover": "/api/listen/a-1/cover", "currentTime": 1000, "duration": 5000, "chapter": "Two", "playing": True, "updatedAt": now - 60000}
-            async def ask(path, key=None, **q): return {"now": {"listening": on, "reading": [{"user": "sam", "userKey": "u2", "bookId": 5, "title": "Emma", "author": "Jane Austen", "fraction": .4, "cover": "http://elsewhere/x", "reading": True}]}}
-            b.ask = ask
-            on[:] = [one]; asyncio.run(b.playing()); self.assertEqual(s.state.alerts, [])
-            p, r = s.state.sessions
-            self.assertEqual((p["who"], p["logo"], round(p["left"], -1), r["who"], r["reading"], r["logo"]), ("Pat", "book:listen/a-1/cover", 3940, "sam", True, None))
-            on[:] = [{**one, "itemId": "a-2"}]; asyncio.run(b.playing()); asyncio.run(b.playing()); self.assertEqual([(a[0], a[1]["who"]) for a in s.state.alerts], [("started", "Pat")])
-            on[:] = [{**one, "playing": False, "updatedAt": now - 300000}]; asyncio.run(b.playing()); self.assertTrue(s.state.sessions[0]["paused"])
-            on[:] = [{**one, "playing": False, "updatedAt": now - 3600000}]; asyncio.run(b.playing()); self.assertEqual(len(s.state.sessions), 1)
-            on[:] = [one]; asyncio.run(b.playing()); self.assertEqual(len(s.state.alerts), 1)      # went on with it: no news
-
-    def test_books_on_the_board(self):
-        with tempfile.TemporaryDirectory() as d:
-            s = source(d); b, now, day = s.stories, time.time() * 1000, datetime.date.today()
-            b.key = "stories_x"
-            wish = lambda n, status, **k: {"id": n, "status": status, "book": {"title": f"Book {n}: more"}, **k}
-            said = {"requests": [wish("1", "downloading", progress=41.6, eta="0:10:00"), wish("2", "available", ebook={"status": "downloading"}), wish("3", "not_found"), wish("4", "not_found", upcoming=str(day + datetime.timedelta(days=3))),
-                                 wish("5", "not_found", upcoming=str(day + datetime.timedelta(days=90))), wish("6", "pending"), wish("7", "downloading", stalled=True, progress=2)],
-                    "ebooks": [wish("8", "done"), wish("9", "not_found")], "comics/wishes": [{"id": "c", "status": "searching", "progress": .5, "title": "Saga", "num": "49"}, {"id": "e", "status": "searching", "progress": 0, "title": "Old", "num": "1"}],
-                    "shelf": {"items": [{"id": "z", "kind": "audio", "title": "New", "authors": ["A"], "added": now - 60000, "audio": {}, "cover": "/api/listen/z/cover?v=1"}, {"id": 7, "kind": "ebook", "title": "Older", "added": now - 90 * 3600e3, "ebook": {}}]}}
-            async def ask(path, key=None, **q): return said[path]
-            b.ask = ask
-            self.assertEqual(asyncio.run(b.arrivals()), "5 on the way, 1 just in, 1 coming up")
-            self.assertEqual([(r["title"], r["what"], r["status"], r.get("pct")) for r in s.state.rows["stories"]], [("Book 1", "Audiobook", "IN FLIGHT", 42), ("Book 2", "Ebook", "IN FLIGHT", None), ("Book 4", "Audiobook", "ON TIME", None), ("Book 6", "Audiobook", "STANDBY", None),
-                             ("Book 7", "Audiobook", "HOLDING", 2), ("Saga", "Comic #49", "IN FLIGHT", 50), ("New", "Audiobook", "ARRIVED", None)])
-            self.assertEqual((b.shelf[0]["author"], b.shelf[0]["logo"]), ("A", "book:listen/z/cover")); self.assertEqual([seconds(x) for x in ("0:10:00", "3m", "1h 2m", "", None)], [600, 180, 3720, 0, 0])
-            self.assertEqual(s.state.alerts, [])                                # was there before we looked
-            said["shelf"]["items"][:0] = [{"id": n, "kind": "ebook", "title": n, "added": now, "ebook": {}} for n in "xy"]
-            asyncio.run(b.arrivals()); asyncio.run(b.arrivals()); self.assertEqual([(a[0], a[1]["title"]) for a in s.state.alerts], [("arrived", "x")])
-            pic = lambda c: b.picture({"cover": c})["cover"]
-            self.assertEqual([pic(c) for c in ("/api/listen/a/cover?v=1", "/api/admin/x", "https://m.media-amazon.com/images/I/61s-k+L._SL1024_.jpg", "https://evil.example/images/I/6._SL1_.jpg", None)], ["listen/a/cover", "", "https://m.media-amazon.com/images/I/61s-k+L._SL300_.jpg", "", ""])
-
-    def test_one_card_for_each_show_movie_and_book(self):
-        now = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
-        ep = lambda n, rank, at, title="Show", **k: {"app": "sonarr", "id": n, "title": title, "season": 2, "episode": n, "name": f"Name {n}", "status": "?", "rank": rank, "at": now + at, **k}
-        c = cards([ep(4, 1, -90), ep(5, 1, -80), ep(6, 1, -70), ep(8, 2, 3600), ep(9, 2, 8 * 86400), ep(1, 0, 5, "Other", pct=20), ep(2, 0, 9, "Other", pct=60), ep(3, 1, -10, "Third"), {"app": "radarr", "id": 1, "title": "Film", "what": "Movie · 2026", "status": "?", "rank": 2, "at": now + 60}])
-        self.assertEqual([(x["title"], x["rank"], x["line"], x["pct"]) for x in c], [("Other", 0, "S2 E1-E2", 40), ("Third", 1, "S2 E3 · Name 3", None), ("Film", 2, "Movie · 2026", None), ("Show", 1, "S2 E4-E6", None), ("Show", 2, "S2 E8 · Name 8", None)])
-        say = lambda status, at, **k: scenes._arrival({"status": status, "at": now + at, **k}, now)
-        midnight = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp() - now
-        self.assertEqual([say(*x)[0] for x in (("ARRIVED", -60), ("ARRIVED", -5 * 3600), ("ARRIVED", -86400), ("ON TIME", 9 * 3600), ("ON TIME", 86400 + 1800), ("ON TIME", midnight + 86400), ("DELAYED", midnight), ("DELAYED", midnight - 86400))] + [say("IN FLIGHT", 0, pct=7)[0]],
-                         ["Just in", "New today", "New yesterday", "Tonight 9 PM", time.strftime("%a", time.localtime(now + 86400)) + " 12:30 PM", "Tomorrow", "Due today", "Due yesterday", "On its way 7%"])
-        for days in range(2, 9):
-            word = say("ON TIME", 86400 * days + 1800)[0]; self.assertLessEqual(scenes.width(word, scenes.SMALL), scenes.TOP - 14, word)
-
     def test_the_time_is_on_every_screen(self):
         with tempfile.TemporaryDirectory() as d:
             for name in samples.NAMES:
@@ -772,16 +725,6 @@ class People(unittest.TestCase):
                     for now in (1798049400, 1798049460):       # one minute apart, at the same moment of the screen
                         c = Canvas(); scenes.draw(scene, c, 9.9, {**data, "now": now}, Logos(d)); corner.append(c.img.crop((scenes.TOP, 0, W, 13)))
                     self.assertNotEqual(corner[0].tobytes(), corner[1].tobytes(), name)
-
-    def test_a_key_is_tried_before_it_is_kept(self):
-        with tempfile.TemporaryDirectory() as d:
-            b = source(d).stories
-            async def ask(path, key=None, **q):
-                if key.endswith("no"): raise aiohttp.ClientResponseError(None, (), status=403)
-                return {}
-            b.ask = ask
-            self.assertIn("starts with", asyncio.run(b.connect("hello"))); self.assertIn("may not see", asyncio.run(b.connect("stories_" + "a" * 30 + "no"))); self.assertFalse(os.path.exists(b.path))
-            self.assertIsNone(asyncio.run(b.connect(" stories_" + "a" * 40 + " "))); self.assertEqual(os.stat(b.path).st_mode & 0o777, 0o600); self.assertEqual(source(d).stories.asks, "")
 
     def test_followed_flight_and_pickup(self):
         with tempfile.TemporaryDirectory() as d:

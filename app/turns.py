@@ -3,16 +3,16 @@ News jumps the line; afterwards the screen it pushed aside comes back and the li
 import time
 from dataclasses import dataclass, field
 
-TURNS = ["santa", "coming", "overhead", "airport", "playing", "tracked", "pickup", "board", "home"]
-NEWS = ["favorite", "new_plane", "rare", "friend_overhead", "started", "arrived", "doorbell"]
-MOST = {"playing": 3, "pickup": 3, "santa": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
+TURNS = ["santa", "coming", "overhead", "airport", "tracked", "pickup", "home"]
+NEWS = ["favorite", "new_plane", "rare", "friend_overhead", "doorbell"]
+MOST = {"pickup": 3, "santa": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news
 
 
 @dataclass
 class Screen:
     key: str                # which screen, as in scenes.ALL
-    id: str = ""            # which plane, person, book...
+    id: str = ""            # which plane, person...
     data: dict = field(default_factory=dict)
     seconds: float = 10
     kind: str = "live"      # "live" in its turn, "news" jumped the line, "sample" asked for on the page

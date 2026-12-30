@@ -1,4 +1,4 @@
-"""Logos on disk: airlines from a public set, show and movie title logos from our own Sonarr/Radarr."""
+"""Airline logos on disk, from a public set."""
 import io
 import os
 import re
@@ -7,7 +7,7 @@ from collections import OrderedDict
 
 from PIL import Image
 
-from .draw import cover, logo
+from .draw import logo
 
 AIRLINES = "https://raw.githubusercontent.com/Jxck-S/airline-logos/main/flightaware_logos/{}.png"
 
@@ -31,10 +31,6 @@ class Logos:
         except OSError:
             return None
 
-    def age(self, key):
-        """Seconds since it was fetched."""
-        return time.time() - os.path.getmtime(self.path(key))
-
     def keep(self, key, data):
         """Save a picture; None marks that there is no logo."""
         p = self.path(key)
@@ -54,10 +50,6 @@ class Logos:
     def fit(self, key, w, h):
         """The logo made ready for the wall at this size, or None."""
         return self._ready((key, w, h), lambda img: logo(img, w, h))
-
-    def cover(self, key, w, h):
-        """The cover of a book: as it is, only smaller."""
-        return self._ready((key, w, h, "cover"), lambda img: cover(img, w, h))
 
     def _ready(self, k, make):
         if k in self.sized:
