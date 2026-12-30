@@ -103,8 +103,10 @@ The wall reconnects by itself within seconds.
 
 ## When something is wrong
 
+- **"HTTP 429" at Planes:** the free plane service answers one question a second for everybody behind your internet connection, and something else there is asking as well. The wall leaves it
+  alone for a while and tries again by itself; up to 3 minutes it shows where the planes should be by now. Are you running a second copy to try things out? Let it use the planes of the first:
+  put `"planes_from": "http://address-of-the-first:8770"` into its `config.json`, and it never asks the service itself.
 - **A connection says "Not answering":** the page shows the kind of error next to it. `HTTP 401` means a wrong key.
 - **"The wall doesn't know itself by this name":** add the name to `hosts` in `config.json`, see [above](#1-start-it).
 - **The container keeps restarting:** `docker logs flightwall`. Most often the data folder belongs to another user, or `config.json` has a comma too many.
-- **No planes at all:** the free plane service allows one question a second for each home. Don't run two copies of the server.
 - **The wall says "Waiting for server":** see [the wall's side](flashing.md#when-something-is-wrong).
