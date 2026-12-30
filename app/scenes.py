@@ -31,6 +31,11 @@ def span(seconds):
     return f"{m // 60} h {m % 60} m" if m % 60 else f"{m // 60} h"
 
 
+def height(feet):
+    """The way controllers say it in the US: feet below 18,000, and from there on the flight level, in hundreds of feet."""
+    return f"FL{round(feet / 100)}" if feet >= 18000 else f"{feet:,} ft"
+
+
 def ease(x):
     x = max(0, min(1, x))
     return 1 - (1 - x) ** 3
@@ -71,7 +76,7 @@ def _flies(c, y, d, color=AMBER, x=M, right=W - M):
         end = x + c.text(x, y, "Overhead" if d["miles"] < 0.5 else f"{compass_word(d['bearing'])} - {d['miles']:.0f}mi", SMALL, color)
     if d.get("alt") is None:
         return
-    text = f"{d['alt']:,} ft"
+    text = height(d['alt'])
     left = right - width(text, SMALL_LIGHT)
     c.text(right, y, text, SMALL_LIGHT, SOFT, "r")
     climb = d.get("climb") or 0
@@ -262,7 +267,7 @@ def tracked(c, t, d, logos):
     if there and d.get("belt"):
         notes.append((f"bags at {d['belt']}", AMBER))
     if part is not None and d.get("alt"):
-        notes.append((f"{d['alt']:,} ft", SOFT))
+        notes.append((height(d['alt']), SOFT))
     pages, line, w = [], [], 0
     for n in notes or [(f"{d['from']['city']} to {d['to']['city']}", SOFT)]:
         if line and w + width(n[0], SMALL) > W - 2 * M:

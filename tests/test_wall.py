@@ -88,7 +88,10 @@ class Drawing(unittest.TestCase):
     def test_the_last_line_says_where_it_is(self):
         for d, want in (({"bearing": 315, "miles": 14.2}, ["NW - 14mi"]), ({"bearing": 0, "miles": 1}, ["N - 1mi"]), ({"bearing": 359.9, "miles": 120.6}, ["N - 121mi"]), ({"bearing": 90, "miles": .3}, ["Overhead"]), ({"track": 180}, [])):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
-            scenes._flies(c, 61, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want + ["38,000 ft"])
+            scenes._flies(c, 61, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want + ["FL380"])
+
+    def test_heights_the_way_controllers_say_them(self):
+        self.assertEqual([scenes.height(f) for f in (0, 900, 17900, 18000, 24300, 30000, 45000)], ["0 ft", "900 ft", "17,900 ft", "FL180", "FL243", "FL300", "FL450"])
 
     def test_the_last_line_never_runs_together(self):
         for x, right in ((2, W - 1), (5, W - 5)):
