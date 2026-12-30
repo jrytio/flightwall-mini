@@ -1,5 +1,5 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
-import asyncio, datetime, json, os, sqlite3, subprocess, sys, tempfile, time, unittest
+import asyncio, datetime, json, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
 from PIL import Image
 from app import samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
@@ -31,6 +31,27 @@ class Drawing(unittest.TestCase):
                         c = Canvas(); scenes.draw(scene, c, t, data, Logos(d))
                         self.assertEqual(c.img.size, (W, H))
                     self.assertTrue(c.img.getbbox(), name)
+
+    def test_a_wall_that_slides_long_lines_itself_shows_the_same(self):
+        """The picture without the long lines, with the lines put back where they are at that moment, is the picture the page and older walls get."""
+        many = 0
+        with tempfile.TemporaryDirectory() as d:
+            for name in samples.NAMES:
+                for scene, data in samples.make(name):
+                    data = {"now": 1798049400, **data, **({"type_name": "Boeing 787-9 Dreamliner of the longest kind"} if "type_name" in data else {})}
+                    for t in [i / 7 for i in range(1, 90)]:
+                        c = Canvas(); scenes.draw(scene, c, t, data, Logos(d)); lines, rest = c.slides(); rest = rest.copy(); many += len(lines)
+                        for s, going in lines:
+                            ring = Image.frombytes("1", (s.way, s.h), s.bits); off = int(max(0, going % (s.wait + s.way / s.speed) - s.wait) * s.speed)
+                            for x in range(s.w):
+                                rest.paste(s.color, (s.x + x, s.y), ring.crop(((off + x) % s.way, 0, (off + x) % s.way + 1, s.h)))
+                        self.assertEqual(rest.tobytes(), c.img.tobytes(), (name, t))
+        self.assertGreater(many, 500)
+
+    def test_a_line_that_something_covers_stays_in_the_picture(self):
+        c = Canvas(); c.scroll(2, 40, 60, "A line that is much too long for its place", "helvR08", (255, 255, 255), 0); self.assertEqual(len(c.slides()[0]), 1)
+        c.d.point((20, 36), fill=(9, 9, 9)); self.assertEqual((c.slides()[0], c.slides()[1]), ([], c.img))
+        c = Canvas(); c.d.point((20, 36), fill=(9, 9, 9)); c.scroll(2, 40, 60, "A line that is much too long for its place", "helvR08", (255, 255, 255), 0); self.assertEqual(c.slides()[0], [])
 
     def test_odd_data(self):
         with tempfile.TemporaryDirectory() as d:
@@ -539,6 +560,33 @@ class InTurn(unittest.TestCase):
                     s = await (await save({"off": False, "off_from": "25:00", "off_to": "6:00"})).json(); self.assertEqual([s["settings"][k] for k in ("off", "off_from", "off_to")], [False, "00:00", "23:59"])
                     self.assertEqual(await look(), (40, b"\x55" * 16384))
                     s = await (await save({"off": True, "off_from": "11:30", "off_to": "13:00"})).json(); self.assertTrue(s["off"]); self.assertEqual(json.load(open(d + "/settings.json"))["off_from"], "11:30")
+                server.wall = old
+            asyncio.run(run())
+
+    def test_a_long_line_goes_to_the_wall_once(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d, order=["overhead"], show={"airport": False}, stay=60)
+            w.clock = time.time(); w.state.planes = [{"hex": "a", "miles": 1, "bearing": 1, "type_name": "Boeing 787-9 Dreamliner of the longest kind", "callsign": "X1"}]
+            async def run():
+                old, server.wall = server.wall, w
+                app = server.web.Application(middlewares=[server.guard]); app.add_routes(server.routes)
+                async with TestClient(TestServer(app)) as c:
+                    async def listen(query, seconds):
+                        got = {"F": 0, "S": []}
+                        async with c.get("/wall?id=" + query) as r:
+                            async def read():
+                                while True:
+                                    k, n = struct.unpack("<cH", await r.content.readexactly(3)); b = await r.content.readexactly(n)
+                                    if k == b"F": got["F"] += 1
+                                    if k == b"S": got["S"].append(b)
+                            try: await asyncio.wait_for(read(), seconds)
+                            except asyncio.TimeoutError: pass
+                        return got
+                    began, real = w.clock, time.monotonic(); time.time = lambda: began + time.monotonic() - real
+                    loop = asyncio.create_task(w.run()); await asyncio.sleep(2.3)      # past the change of screens and the moment it stands still
+                    new, before = await asyncio.gather(listen("new&slides=1", 2.5), listen("old", 2.5)); loop.cancel()
+                    self.assertEqual((len(new["S"]), before["S"]), (1, [])); self.assertEqual(new["S"][0][0], 1); self.assertLess(new["F"], 4); self.assertGreater(before["F"], 15)
                 server.wall = old
             asyncio.run(run())
 

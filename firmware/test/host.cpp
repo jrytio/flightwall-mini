@@ -33,6 +33,13 @@ int main(int n, char** a) {
         at += used;
       }
     }
+    if (n > 4) {                                 // and then this many milliseconds go by, in steps
+      uint32_t now = 0xFFFFFF00u, end = now + atoi(a[4]);      // the clock of the wall starts over every 49 days
+      unsigned steps = 0;
+      feed.slide(now);
+      while (now != end) { now += end - now < 7 ? end - now : 7; steps += feed.slide(now); }
+      printf("%u ", steps);
+    }
     save(a[2]);
     printf("%u %u %d %d %s\n", feed.pictures, feed.epoch, feed.zone, feed.light, feed.offer);
     return 0;

@@ -185,7 +185,7 @@ static void tellServer() {
 
 static bool openFeed() {
   char path[160];
-  snprintf(path, sizeof path, "/wall?id=%06x&v=%s&rssi=%d&heap=%u&starts=%s", wallId(), FW_VERSION, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), storeNote("why").c_str());
+  snprintf(path, sizeof path, "/wall?id=%06x&v=%s&rssi=%d&heap=%u&slides=1&starts=%s", wallId(), FW_VERSION, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), storeNote("why").c_str());
   if (netGet(server, saved.server, path, 4000) != 200) { server.stop(); return false; }
   feed.restart(); lastData = millis(); storeNote("why", "");
   return true;
@@ -208,6 +208,7 @@ static void runLive() {
       at += used;
       if (feed.pictures == before) continue;
       if (!fromServer) { fromServer = true; panelLight(feed.light); }
+      feed.slide(millis());
       panelShow(canvas);
       if (!saved.proven) { saved.proven = true; storeSave(); }
     }
@@ -219,6 +220,7 @@ static void runLive() {
     }
     if (now - lastData > 15000) server.stop();
     if (!n && now - lastTold > 5 * MINUTE) { lastTold = now; tellServer(); }
+    if (fromServer && feed.slide(millis())) panelShow(canvas);       // the long lines go on by themselves
     if (!n) delay(2);
     return;
   }
