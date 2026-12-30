@@ -3,7 +3,7 @@ News jumps the line; afterwards the screen it pushed aside comes back and the li
 import time
 from dataclasses import dataclass, field
 
-TURNS = ["santa", "overhead", "airport", "playing", "tracked", "pickup", "board", "home"]
+TURNS = ["santa", "coming", "overhead", "airport", "playing", "tracked", "pickup", "board", "home"]
 NEWS = ["new_plane", "rare", "friend_overhead", "started", "arrived", "doorbell"]
 MOST = {"playing": 3, "pickup": 3, "santa": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news

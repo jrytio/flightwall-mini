@@ -53,7 +53,17 @@ def _look(d):
     """Where to look for a plane, in words only: everybody takes an arrow for the way it flies."""
     if d.get("bearing") is None:
         return None
-    return "Right above you" if d["miles"] < 0.5 else f"Look {compass_word(d['bearing'])}, {d['miles']:.0f} mi away"
+    if d["miles"] < 0.5:
+        return "Right above you"
+    if d.get("visible") is False:
+        return f"{d['miles']:.0f} mi {compass_word(d['bearing'])} of here"
+    return f"Look {compass_word(d['bearing'])}, {d['miles']:.0f} mi away"
+
+
+def _nearest(d):
+    """When and where a plane comes closest."""
+    n = d.get("nearest")
+    return n and f"Nearest {clock(n['at'])}, {n['miles']:.0f} mi {compass_word(n['bearing'])}"
 
 
 def _flies(c, y, d, color=AMBER, x=2, right=W - 1):
@@ -111,6 +121,8 @@ def overhead(c, t, d, logos):
     say = [(_look(d), AMBER)] if _look(d) else []
     if routed:
         say.append((f"{d['from']['city']} to {d['to']['city']}", WHITE))
+    if d.get("nearest") and d["nearest"]["at"] > (d.get("now") or time.time()) + 45:
+        say.insert(1, (_nearest(d), AMBER))
     who = d.get("airline") or d.get("owner") or ("Military" if d.get("military") else None)
     if who and not (has_logo and routed):
         say.append((who, SOFT))
@@ -131,6 +143,25 @@ def new_plane(c, t, d, logos):
         if x + 16 < W:
             c.d.rectangle((max(0, x + 16), 0, W, H), fill=(0, 0, 0))
         c.picture(big_plane(AMBER, 90, 40), x, 12)
+
+
+def coming(c, t, d, logos):
+    """A neat plane that isn't in view yet: what it is, how long it takes and where to look then."""
+    _logo(c, d, logos, 0, 1, 37)
+    x, room, now = 40, W - 40, d.get("now") or time.time()
+    left = d["nearest"]["at"] - now
+    c.text(x, 9, f"In {span(left)}" if left >= 60 else "Any minute", SMALL, AMBER, room=TOP - x)
+    name = d.get("type_name") or d.get("type") or "Neat plane"
+    c.scroll(x, 24, room, name, _big(name, room, MEDIUM, SEMI, SMALL), WHITE, t)
+    if d.get("from") and d.get("to"):
+        c.text(x, 36, f"{d['from']['code']} to {d['to']['code']}", SMALL_LIGHT, SOFT)
+    elif _flight(d):
+        c.text(x, 36, _flight(d), SMALL_LIGHT, SOFT)
+    say = [_nearest(d), f"In view {clock(d['coming'])}" if d.get("coming") else None, f"Now {d['miles']:.0f} mi {compass_word(d['bearing'])} of here"]
+    say = [s for s in say if s]
+    c.moving = True
+    c.scroll(2, 49, W - 4, say[int(t / 5) % len(say)], SMALL_LIGHT, AMBER if int(t / 5) % len(say) == 0 else WHITE, t % 5)
+    _flies(c, 61, d)
 
 
 def friend_overhead(c, t, d, logos):
@@ -856,7 +887,7 @@ def setup(c, t, d, logos):
         c.text(68, y, line, name, color, room=60)
 
 
-ALL = {f.__name__: f for f in (overhead, new_plane, friend_overhead, rare, tracked, pickup, started, playing, board, arrived, airport, doorbell, santa, home, setup)}
+ALL = {f.__name__: f for f in (coming, overhead, new_plane, friend_overhead, rare, tracked, pickup, started, playing, board, arrived, airport, doorbell, santa, home, setup)}
 
 
 def draw(name, c, t, d, logos):

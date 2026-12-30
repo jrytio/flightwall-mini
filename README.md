@@ -33,6 +33,7 @@ In turn, in the order you drag them into, each for as long as you like:
 
 | Screen | Needs |
 | --- | --- |
+| Neat planes on the way: what is about to come into view, when it is nearest and where to look | nothing |
 | Planes overhead: airline, route, type, height, which way it flies and where to look | nothing |
 | Airport board: landed, landing, taxiing and departed | nothing |
 | ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key (has a free monthly allowance) |
