@@ -94,6 +94,7 @@ static esp_err_t join(httpd_req_t* r) {
     have += n;
   }
   uint16_t port;
+  bool secure;
   std::string ssid = formValue(body, "ssid"), pass = formValue(body, "pass"), server = tidyHost(formValue(body, "server"));
   const char* wrong = nullptr;
   {
@@ -101,7 +102,7 @@ static esp_err_t join(httpd_req_t* r) {
     if (state == "busy") wrong = "The wall is still busy with the last try.";
     else if (ssid.empty() || ssid.size() > 32) wrong = "Choose a network first.";
     else if (pass.size() && (pass.size() < 8 || pass.size() > 63)) wrong = "A Wi-Fi password has 8 to 63 characters.";
-    else if (!splitHost(server, host, port)) wrong = "That server address doesn't look right. It should look like 192.168.1.5:8770.";
+    else if (!splitHost(server, host, port, secure)) wrong = "That server address doesn't look right. It should look like https://wall.example.com or 192.168.1.5:8770.";
     if (!wrong) {
       wish = {ssid.c_str(), pass.c_str(), server.c_str()};
       address = server;

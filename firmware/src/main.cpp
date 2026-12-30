@@ -1,11 +1,11 @@
 // The wall: joins the Wi-Fi, shows what the server sends, and can be set up from a phone by scanning a code.
 #include <Arduino.h>
-#include <HTTPClient.h>
 #include <WiFi.h>
 #include <esp_log.h>
 #include <esp_task_wdt.h>
 #include "canvas.h"
 #include "feed.h"
+#include "net.h"
 #include "panel.h"
 #include "portal.h"
 #include "screens.h"
@@ -16,13 +16,14 @@
 constexpr int BUTTON = 17;                  // S1 on the board
 constexpr int SETUP_LIGHT = 30;
 constexpr uint32_t MINUTE = 60000;
+SET_LOOP_TASK_STACK_SIZE(12 * 1024);        // agreeing on the keys of an encrypted connection needs more than the usual 8
 
 enum Mode { JOINING, LIVE, SETUP };
 enum Why { NEW, ASKED, NO_WIFI, NO_SERVER };
 
 static Canvas canvas;
 static Feed feed(canvas);
-static WiFiClient server;
+static Link server;
 static Mode mode;
 static Why why;
 static uint32_t since, lastData, lastTry, lastWifi, lastTold, noteUntil, clockAt;
@@ -45,16 +46,16 @@ static void begin(const String& ssid, const String& pass) {
 }
 
 static bool serverAnswers(const String& address) {
-  WiFiClient net;
-  HTTPClient http;
-  http.setConnectTimeout(4000);
-  http.setTimeout(4000);
-  std::string host;
-  uint16_t port;
-  if (!splitHost(address.c_str(), host, port)) return false;
-  bool ok = http.begin(net, host.c_str(), port, "/healthz") && http.GET() == 200 && http.getString() == "ok";
-  http.end();
-  return ok;
+  Link net;
+  if (netGet(net, address, "/healthz", 4000) != 200) return false;
+  char text[3] = "";
+  int have = 0;
+  for (uint32_t t = millis(); have < 2 && millis() - t < 4000;) {
+    if (net.available()) have += max(0, net.read((uint8_t*)text + have, 2 - have));
+    else if (!net.connected()) break;
+    else delay(2);
+  }
+  return !strcmp(text, "ok");
 }
 
 static void enterJoining() {
@@ -119,9 +120,22 @@ static void tryWish(const Wish& w) {
     say(key ? "Wrong password" : "Couldn't join", w.ssid, "Try again on your phone", RED, 8000);
     return;
   }
+  bool secure = netSafe(w.server);
+  if (secure) {                             // there isn't enough memory for the setup page and an encrypted connection
+    portalSay("busy", "The wall joined " + w.ssid + " and now checks the server. This page closes; the wall shows how it went.");
+    say("Joined Wi-Fi", "Checking the server", "", AMBER);
+    for (uint32_t t = millis(); millis() - t < 4000;) { portalRun(); esp_task_wdt_reset(); delay(5); }
+    portalStop();
+  }
   bool ok = serverAnswers(w.server);
   saved.ssid = w.ssid; saved.pass = w.pass; saved.server = w.server; saved.proven = ok;
   storeSave();
+  if (!ok && secure) {
+    say("No server", bareHost(w.server.c_str()).c_str(), "Check its address", RED);
+    for (uint32_t t = millis(); millis() - t < 6000;) { esp_task_wdt_reset(); delay(5); }
+    enterSetup(NO_SERVER);
+    return;
+  }
   if (!ok) {
     portalSay("error", "The wall joined " + w.ssid + ", but the server didn't answer at " + w.server + ". Check that address under More, and that this network is allowed to reach the server.");
     say("No server", w.server, "Check it on your phone", RED, 8000);
@@ -140,14 +154,15 @@ static void runSetup() {
   if (portalWish(w)) { tryWish(w); lastTry = millis(); return; }
   if (noteUntil ? millis() > noteUntil : portalPhone() != shown) drawSetup();
   // Go back by itself when the Wi-Fi returns, unless a phone is busy here.
-  uint32_t pause = why == ASKED ? 5 * MINUTE : MINUTE;
+  bool unsure = !saved.proven && netSafe(saved.server);      // trying that one closes the setup page, so not too often
+  uint32_t pause = why == ASKED || unsure ? 5 * MINUTE : MINUTE;
   if (!saved.ssid.length() || shown != NOBODY || millis() - lastTry < pause) return;
   lastTry = millis();
   if (WiFi.status() != WL_CONNECTED) {
     if (!portalFinds(saved.ssid)) return;     // trying to join takes the radio away from a phone for much longer
     begin(saved.ssid, saved.pass);
   }
-  if (waitForWifi(12000) && (saved.proven || serverAnswers(saved.server))) { enterLive(); return; }
+  if (waitForWifi(12000) && (saved.proven || unsure || serverAnswers(saved.server))) { enterLive(); return; }      // live tries it for two minutes
   WiFi.disconnect();
   lastTry = millis();
 }
@@ -157,35 +172,22 @@ static void runSetup() {
 static unsigned wallId() { return ESP.getEfuseMac() >> 24 & 0xFFFFFF; }
 
 // How the wall is doing: signal, free memory and the least there ever was. On its own connection, because the feed only goes one way.
+// Not at an https:// address: there is no memory for a second one of those. There the server hears it whenever the wall connects.
 static void tellServer() {
-  std::string host;
-  uint16_t port;
-  if (!splitHost(saved.server.c_str(), host, port)) return;
+  if (netSafe(saved.server)) return;
   char path[96];
   snprintf(path, sizeof path, "/alive?id=%06x&rssi=%d&heap=%u&low=%u", wallId(), (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
-  WiFiClient net;
-  HTTPClient http;
-  http.setConnectTimeout(1000);
-  http.setTimeout(1000);
-  if (http.begin(net, host.c_str(), port, path)) http.GET();
-  http.end();
+  Link net;
+  netGet(net, saved.server, path, 1000);
+  net.stop();
 }
 
 static bool openFeed() {
-  std::string host;
-  uint16_t port;
-  if (!splitHost(saved.server.c_str(), host, port) || !server.connect(host.c_str(), port, 3000)) return false;
-  server.setNoDelay(true);
-  server.printf("GET /wall?id=%06x&v=%s&rssi=%d&heap=%u&starts=%s HTTP/1.0\r\nHost: %s\r\n\r\n", wallId(), FW_VERSION, WiFi.RSSI(), ESP.getFreeHeap(), storeNote("why").c_str(), saved.server.c_str());
-  server.setTimeout(4);
-  String line = server.readStringUntil('\n');
-  bool ok = line.startsWith("HTTP/1.") && line.indexOf(" 200") > 0;
-  for (int i = 0; ok && i < 40; i++) {
-    line = server.readStringUntil('\n');
-    if (line == "\r") { feed.restart(); lastData = millis(); storeNote("why", ""); return true; }
-  }
-  server.stop();
-  return false;
+  char path[160];
+  snprintf(path, sizeof path, "/wall?id=%06x&v=%s&rssi=%d&heap=%u&starts=%s", wallId(), FW_VERSION, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), storeNote("why").c_str());
+  if (netGet(server, saved.server, path, 4000) != 200) { server.stop(); return false; }
+  feed.restart(); lastData = millis(); storeNote("why", "");
+  return true;
 }
 
 static void runLive() {
@@ -231,7 +233,7 @@ static void runLive() {
     }
     if (!saved.proven && now - since > 2 * MINUTE) { enterSetup(NO_SERVER); return; }
   }
-  if (WiFi.status() == WL_CONNECTED && (!lastTry || now - lastTry > 3000)) { openFeed(); lastTry = millis(); }
+  if (WiFi.status() == WL_CONNECTED && (!lastTry || now - lastTry > (netSafe(saved.server) ? 10000 : 3000))) { openFeed(); lastTry = millis(); }
   delay(5);
 }
 

@@ -1,9 +1,9 @@
 #include "update.h"
-#include <HTTPClient.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
 #include <mbedtls/sha256.h>
+#include "net.h"
 #include "panel.h"
 #include "screens.h"
 #include "store.h"
@@ -36,12 +36,10 @@ void updateMind() {
 }
 
 static bool install(const std::string& sha, uint32_t size, Canvas& c) {
-  WiFiClient net;
-  HTTPClient http;
-  http.useHTTP10(true);
-  http.setTimeout(10000);
-  if (!http.begin(net, "http://" + saved.server + "/firmware.bin") || http.GET() != 200 || http.getSize() != (int)size) { http.end(); return false; }
-  if (!Update.begin(size)) { http.end(); return false; }
+  Link net;
+  long length = -1;
+  if (netGet(net, saved.server, "/firmware.bin", 10000, &length) != 200 || length != (long)size) return false;
+  if (!Update.begin(size)) return false;
   static uint8_t buf[4096];
   mbedtls_sha256_context h;
   mbedtls_sha256_init(&h);
@@ -61,7 +59,7 @@ static bool install(const std::string& sha, uint32_t size, Canvas& c) {
     int percent = got * 100ull / size;
     if (percent != shown) { shown = percent; screenUpdate(c, percent); panelShow(c); }
   }
-  http.end();
+  net.stop();
   uint8_t sum[32];
   char hex[65];
   mbedtls_sha256_finish_ret(&h, sum);

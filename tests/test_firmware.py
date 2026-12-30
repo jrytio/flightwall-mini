@@ -1,5 +1,5 @@
 """python -m unittest tests.test_firmware   (inside the builder image): the wall's own C++ against the server's side."""
-import hashlib, os, random, struct, subprocess, tempfile, unittest
+import hashlib, os, random, re, ssl, struct, subprocess, tempfile, time, unittest
 from app import feed
 
 HERE = os.path.dirname(__file__)
@@ -32,6 +32,16 @@ class Firmware(unittest.TestCase):
 
     def test_words(self):
         self.assertEqual(subprocess.run([self.exe], capture_output=True).stdout, b"ok\n")
+
+    def test_the_roots_are_whole_and_last(self):
+        """A bad letter in one of them would leave the wall unable to reach any https:// server."""
+        with open(os.path.join(SRC, "src", "roots.h")) as f:
+            pem = "".join(re.findall(r'^  "(.*)\\n"', f.read(), re.M)).replace("-----BEGIN CERTIFICATE-----", "\n-----BEGIN CERTIFICATE-----\n").replace("-----END", "\n-----END").replace("-----END CERTIFICATE-----", "-----END CERTIFICATE-----\n")
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        c.load_verify_locations(cadata=pem)
+        names = {dict(x[0] for x in r["subject"])["commonName"]: ssl.cert_time_to_seconds(r["notAfter"]) for r in c.get_ca_certs()}
+        self.assertEqual(set(names), {"ISRG Root X1", "ISRG Root X2", "Root YR", "Root YE"})
+        self.assertGreater(min(names.values()), time.time() + 2 * 365 * 86400)      # time to bring out a firmware with new ones
 
     def test_pictures_arrive_whole_however_they_are_cut(self):
         rnd = random.Random(4)

@@ -44,7 +44,7 @@ summary{padding:12px 0;color:var(--soft);cursor:pointer}
 <label class="field" id="otherBox" hidden>Network name<input id="other" maxlength="32" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
 <div id="passBox"><label class="field">Password<input id="pass" type="password" maxlength="63" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
 <label class="show"><input type="checkbox" id="see">Show password</label></div>
-<details id="more"><summary>More</summary><label class="field">Server address<input id="server" maxlength="70" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url"></label></details>
+<details id="more"><summary>More</summary><label class="field">Server address<input id="server" maxlength="80" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url"></label></details>
 <button class="main" id="go">Connect</button>
 <p id="said" role="status"></p>
 </form>
@@ -81,6 +81,7 @@ async function watch(){
     const d=await(await fetch("/state")).json();
     if(d.state==="done"){say(d.text,"done");return}
     if(d.state==="error"){say(d.text,"error");$("go").disabled=false;if(d.text.includes("server"))$("more").open=true;return}
+    if(d.text)say(d.text);
   }catch(e){say("The wall is changing networks. It shows there how it went.")}
   timer=setTimeout(watch,1500);
 }

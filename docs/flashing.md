@@ -82,6 +82,17 @@ The wall says "Connected" and shows the picture from your server. It is dim duri
 
 If your Wi-Fi keeps devices apart (a guest or IoT network), let the wall reach your server on TCP port 8770. It needs nothing else, not even the internet.
 
+### With HTTPS
+
+If a proxy in front of the server speaks HTTPS, use an address like `https://wall.example.com`. Then everything between the wall and the server is
+encrypted, new firmware too, and the wall only listens to a server with a certificate from **Let's Encrypt** for that very name. If the check fails it
+shows "No server"; it never goes on without encryption. Let the wall reach TCP port 443 instead of 8770. Good to know:
+
+- The setup page closes while the wall checks the server, because there isn't enough memory for both. The wall shows how it went.
+- The wall doesn't notice when a certificate is too old: it has no clock before it has heard its server.
+- Moving to another certificate authority? Add it to `firmware/src/roots.h` and give the walls that firmware **first**.
+- Signal and free memory are only told when the wall connects, not every five minutes.
+
 ## 6. Close it
 
 1. Take the **USB cable out first**, wait ten seconds, and plug in the wall's own power. You should see "Starting", then "Joining Wi-Fi", then your picture.
