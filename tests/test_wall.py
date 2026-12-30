@@ -1,5 +1,6 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
 import asyncio, datetime, json, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 from PIL import Image
 from app import samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
@@ -84,6 +85,20 @@ class Drawing(unittest.TestCase):
                 scenes.draw(scene, c, 6, {"why": "Rare plane", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
                 self.assertFalse([s for s in said if d["reg"] and d["reg"] in s or d.get("callsign") in ("N3VV", "CGYGU") and d["callsign"] in s], (scene, said))
                 self.assertTrue(scene == "rare" or want in said, (scene, said))
+
+    def test_firmware_from_the_data_folder_goes_before_the_one_in_the_image(self):
+        with tempfile.TemporaryDirectory() as data, tempfile.TemporaryDirectory() as app:
+            def put(folder, version, *files):
+                os.makedirs(os.path.join(folder, "firmware"), exist_ok=True)
+                for f in files:
+                    with open(os.path.join(folder, "firmware", f), "w") as out:
+                        json.dump({"version": version, "sha256": "0" * 64, "size": 1}, out)
+            with mock.patch.object(server, "DATA", data), mock.patch.object(server, "__file__", os.path.join(app, "server.py")):
+                newest = lambda: server.Wall.newest(server.Wall)
+                self.assertIsNone(newest())
+                put(app, "1", "latest.json", "wall.bin"); self.assertEqual((newest()["version"], newest()["file"]), ("1", os.path.join(app, "firmware", "wall.bin")))
+                put(data, "2", "latest.json"); self.assertEqual(newest()["version"], "1")     # its firmware is missing
+                put(data, "2", "wall.bin"); self.assertEqual((newest()["version"], newest()["file"]), ("2", os.path.join(data, "firmware", "wall.bin")))
 
     def test_the_last_line_says_where_it_is(self):
         for d, want in (({"bearing": 315, "miles": 14.2}, ["NW - 14mi"]), ({"bearing": 0, "miles": 1}, ["N - 1mi"]), ({"bearing": 359.9, "miles": 120.6}, ["N - 121mi"]), ({"bearing": 90, "miles": .3}, ["Overhead"]), ({"track": 180}, [])):

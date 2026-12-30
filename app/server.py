@@ -270,9 +270,11 @@ class Wall:
             self.wake()
 
     def newest(self):
-        """The firmware walls should have: {"version", "sha256", "size"}, or nothing."""
-        d = self.load(os.path.join(DATA, "firmware", "latest.json"), None)
-        return d if d and os.path.exists(os.path.join(DATA, "firmware", "wall.bin")) else None
+        """The firmware walls should have: {"version", "sha256", "size", "file"}, or nothing. What was published by hand goes before what came with the image."""
+        for folder in (DATA, os.path.dirname(os.path.abspath(__file__))):
+            d, file = self.load(os.path.join(folder, "firmware", "latest.json"), None), os.path.join(folder, "firmware", "wall.bin")
+            if d and os.path.exists(file):
+                return {**d, "file": file}
 
     def wake(self):
         for link in self.links.values():
@@ -459,9 +461,10 @@ async def alive(request):
 
 @routes.get("/firmware.bin")
 async def firmware(request):
-    if not wall.newest():
+    new = wall.newest()
+    if not new:
         raise web.HTTPNotFound()
-    return web.FileResponse(os.path.join(DATA, "firmware", "wall.bin"))
+    return web.FileResponse(new["file"])
 
 
 @routes.get("/api/status")
