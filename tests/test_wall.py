@@ -408,14 +408,14 @@ class AtTheAirport(unittest.TestCase):
 
 class InTurn(unittest.TestCase):
     def test_order(self):
-        self.assertEqual(order(["home", "pickup", "nope", "tracked", "pickup"]), ["pickup", "tracked", "coming", "overhead", "airport"]); self.assertEqual(order("x"), TURNS)
+        self.assertEqual(order(["home", "tracked", "nope", "airport", "tracked"]), ["tracked", "airport", "coming", "overhead"]); self.assertEqual(order("x"), TURNS)
 
     def test_the_line_goes_round_and_nobody_waits_twice(self):
-        have = {"overhead": "abc", "home": "h", "pickup": "1234"}
+        have = {"overhead": "abc", "home": "h", "tracked": "1234"}
         items = lambda k: [Screen(k, x) for x in have.get(k, "")]
-        line = Line(); self.assertEqual("".join(line.next(TURNS + ["home"], items).id for _ in range(12)), "ab123hca412h")
-        have.clear(); self.assertIsNone(line.next(TURNS + ["home"], items))
-        have["home"] = "h"; self.assertEqual([line.next(TURNS + ["home"], items).key for _ in range(3)], ["home"] * 3)
+        line = Line(); self.assertEqual("".join(line.next(TURNS + ["home"], items, {"tracked": 3}).id for _ in range(12)), "ab123hca412h")
+        have.clear(); self.assertIsNone(line.next(TURNS + ["home"], items, {"tracked": 3}))
+        have["home"] = "h"; self.assertEqual([line.next(TURNS + ["home"], items, {"tracked": 3}).key for _ in range(3)], ["home"] * 3)
 
     def wall(self, d, **settings):
         old, server.DATA = server.DATA, d
@@ -543,14 +543,14 @@ class InTurn(unittest.TestCase):
             asyncio.run(run())
 
     def test_settings_from_before_it_was_planes_only(self):
-        """A file (or a page left open) from when there were Plex, arrivals at home, dimming for the TV, Santa, snow and the doorbell: what is gone is dropped, the rest stays."""
+        """A file (or a page left open) from when there were Plex, arrivals at home, dimming for the TV, Santa, snow, the doorbell and picking people up: what is gone is dropped, the rest stays."""
         from aiohttp.test_utils import TestClient, TestServer
-        gone = {"dim_for_tv": True, "dim_to": 0, "names": {"pat": "Pat"}, "snow": True, "lights": False}
-        show = {"playing": True, "board": True, "started": True, "arrived": False, "santa": True, "doorbell": True, "home": False}
+        gone = {"dim_for_tv": True, "dim_to": 0, "names": {"pat": "Pat"}, "snow": True, "lights": False, "drive": 15, "curb": 15}
+        show = {"playing": True, "board": True, "started": True, "arrived": False, "santa": True, "doorbell": True, "pickup": True, "home": False}
         with tempfile.TemporaryDirectory() as d:
             w, go = self.wall(d, order=["santa", "playing", "home", "board", "overhead"], show=show, stay=25, brightness=40, **gone)
             w.cfg.update({k: {"url": "http://nowhere", "key": "x"} for k in ("tautulli", "sonarr", "radarr", "stories")})
-            self.assertEqual(w.settings["order"], ["overhead", "coming", "airport", "tracked", "pickup"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
+            self.assertEqual(w.settings["order"], ["overhead", "coming", "airport", "tracked"]); self.assertEqual(set(w.settings["show"]), set(TURNS + NEWS))
             self.assertEqual(("home" in w.settings["show"], w.settings["stay"], w.light()), (False, 25, 40)); self.assertFalse(set(gone) & set(w.settings))
             go(1); json.dumps(w.status())
             async def run():
@@ -558,7 +558,7 @@ class InTurn(unittest.TestCase):
                 app = server.web.Application(middlewares=[server.guard]); app.add_routes(server.routes)
                 async with TestClient(TestServer(app)) as c:
                     r = await c.post("/api/settings", json={**gone, "show": show, "order": ["board", "overhead"], "stay": 30}, headers={"X-Wall": "1"}); self.assertEqual(r.status, 200)
-                    self.assertEqual([(await c.post("/api/show/" + k, headers={"X-Wall": "1"})).status for k in ("playing", "started", "board", "arrived", "santa", "doorbell", "overhead")], [404] * 6 + [200])
+                    self.assertEqual([(await c.post("/api/show/" + k, headers={"X-Wall": "1"})).status for k in ("playing", "started", "board", "arrived", "santa", "doorbell", "pickup", "overhead")], [404] * 7 + [200])
                 server.wall = old
             asyncio.run(run()); kept = json.load(open(d + "/settings.json"))
             self.assertEqual((set(kept), kept["stay"], set(kept["show"])), (set(server.DEFAULTS), 30, set(TURNS + NEWS)))
@@ -619,7 +619,7 @@ class People(unittest.TestCase):
                         c = Canvas(); scenes.draw(scene, c, 9.9, {**data, "now": now}, Logos(d)); corner.append(c.img.crop((scenes.TOP, 0, W, 13)))
                     self.assertNotEqual(corner[0].tobytes(), corner[1].tobytes(), name)
 
-    def test_followed_flight_and_pickup(self):
+    def test_followed_flight(self):
         with tempfile.TemporaryDirectory() as d:
             s, now = source(d), time.time()
             async def route(cs): return {"number": "DL9", "callsign": "DAL9", "airline": "Delta", "icao": "DAL", "from": LHR, "to": BOS}
@@ -629,7 +629,7 @@ class People(unittest.TestCase):
             json.dump([{"id": "1", "who": "Sarah", "flight": "DL9", "date": str(datetime.date.today())}, {"who": "Old", "flight": "DL9", "date": "2020-01-01"}, {"who": "Bad"}], open(d + "/flights.json", "w"))
             asyncio.run(s.people()); self.assertEqual(len(s.state.people), 1)
             p = s.state.people[0]
-            self.assertTrue(p["pickup"]); self.assertGreater(p["part"], .85); self.assertTrue(now + 1500 < p["lands"] < now + 3600)
+            self.assertGreater(p["part"], .85); self.assertTrue(now + 1500 < p["lands"] < now + 3600)
 
     def test_flighty_database(self):
         with tempfile.TemporaryDirectory() as d:
@@ -645,7 +645,7 @@ class People(unittest.TestCase):
             c.execute(f, ("1", "58", "b", "l", now + 7200, now + 9000, None, now + 30000, None)); c.execute(f, ("2", "59", "l", "b", now - 7200, None, now - 7000, now + 20000, now + 21800)); c.execute(f, ("3", "60", "l", "b", now, None, None, now, None)); c.commit()
             out = subprocess.run([sys.executable, "tools/flighty_sync.py", d + "/o.json", "--db", d + "/f.db"], capture_output=True, text=True); self.assertEqual(out.stdout, "2 flights, Flighty is open\n", out.stderr)
             a, b = json.load(open(d + "/o.json"))["flights"]
-            self.assertEqual((a["who"], a["flight"], a["late"]), ("Sarah", "DL59", 30)); self.assertEqual((b["who"], b["flight"], b["late"], b["gate"], b["pickup"]), ("Me", "DL58", 30, "C21", False))
+            self.assertEqual((a["who"], a["flight"], a["late"]), ("Sarah", "DL59", 30)); self.assertEqual((b["who"], b["flight"], b["late"], b["gate"]), ("Me", "DL58", 30, "C21"))
 
     def test_times(self):
         n = datetime.datetime(2026, 12, 23, 9, 0)

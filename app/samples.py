@@ -29,8 +29,6 @@ def make(name, code="BOS"):
     if name == "tracked":
         return [("tracked", {"who": "Sarah", "logo": "airline:DAL", "number": "DL225", "type_name": "Airbus A330-900", "from": CDG, "to": BOS, "part": 0.62, "lands": now + 9900, "alt": 38000, "speed": 521, "now": now, "late": 24}),
                 ("tracked", {"who": "Mom & Dad", "logo": "airline:JBU", "number": "B6419", "type_name": "Airbus A220", "from": BOS, "to": DCA, "departs": now + 11400, "gate": "C21", "now": now})]
-    if name == "pickup":
-        return [("pickup", {"who": "Sarah", "number": "AA5482", "from": DCA, "to": BOS, "lands": now + 1860, "leave_at": now + 1000, "part": 0.71, "to_gate": "7", "belt": "2", "now": now})]
     if name == "airport":
         row = lambda title, flight, when, status, **k: {"title": title, "flight": flight, "when": when, "status": status, **k}
         return [("airport", {"now": now, "side": "in", "code": code, "rows": [row("Philadelphia", "AA5918", "12:31P", "LANDED"), row("New York", "DL5399", "1:11P", "LANDED"), row("Baltimore", "WN3597", "2:04P", "LANDED"),
@@ -44,4 +42,4 @@ def make(name, code="BOS"):
     return []
 
 
-NAMES = ["overhead", "coming", "favorite", "new_plane", "friend_overhead", "tracked", "pickup", "airport", "rare", "home", "setup"]
+NAMES = ["overhead", "coming", "favorite", "new_plane", "friend_overhead", "tracked", "airport", "rare", "home", "setup"]

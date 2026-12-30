@@ -438,19 +438,11 @@ class Sources:
             if item:
                 out.append(item)
         self.state.people = sorted(out, key=lambda x: (x.get("departs") or x["sort"]))
-        self.time_to_go()
         return f"{len(out)} followed"
 
     def flighty(self):
         d = self.read("flighty.json", {})
         return d.get("flights") or [] if isinstance(d, dict) else []
-
-    def time_to_go(self):
-        """Ten minutes before we have to leave for the airport, and when we do."""
-        for p in self.state.people:
-            left = p.get("pickup") and (p["leave_at"] - time.time()) / 60
-            if p.get("pickup") and self.settings["show"]["pickup"] and -30 < left < 10 and self.once(("leave", p["who"], p["number"], left < 0), 12):
-                self.state.alert("pickup", p, 14)
 
     async def follow(self, f, day, today):
         number = re.sub(r"\s", "", f["flight"].upper())
@@ -476,10 +468,6 @@ class Sources:
                 return None
         elif day < today and item.get("part") is None and not item.get("lands"):
             return None
-        ap = self.airport.here
-        if item.get("lands") and item["to"]["code"] == ap["code"]:
-            item["leave_at"] = item["lands"] + (self.settings["curb"] - self.settings["drive"]) * 60
-            item["pickup"] = f.get("pickup", True) and now > item["lands"] - 5400
         return item
 
     async def locate(self, item, now):

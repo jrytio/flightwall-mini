@@ -276,30 +276,6 @@ def tracked(c, t, d, logos):
         x += c.text(x, 62, text, SMALL, color, room=W - 4) + 8
 
 
-def pickup(c, t, d, logos):
-    """The last hour before someone lands at the home airport."""
-    leave = (d["leave_at"] - (d.get("now") or time.time())) / 60
-    color = GREEN if leave > 10 else AMBER if leave > 0 else RED
-    c.d.rectangle((0, 0, 2, H), fill=color)
-    c.text(7, 9, f"Pick up {d['who']}", SMALL, color, room=TOP - 7)
-    if leave > 0:
-        big = f"Leave in {span(leave * 60)}"
-    else:
-        big = "Leave now" if blink(t, 1.2) or t > 8 else ""
-        c.moving = t < 8.2
-    c.text(7, 27, big, _big(big, W - 9, LARGE, BIG, MEDIUM, SEMI, SMALL), WHITE, room=W - 8)
-    c.text(7, 40, ("landed " if d.get("status") == "landed" else "lands ") + clock(d["lands"]), SMALL, SOFT)
-    bits = [f"gate {d['to_gate']}"] if d.get("to_gate") else []
-    if d.get("belt"):
-        bits.append(f"bags at {d['belt']}")
-    if (d.get("late") or 0) >= 10:
-        bits.append(f"{round(d['late'])} min late")
-    c.scroll(7, 51, W - 9, " · ".join(bits) or f"from {d['from']['city']}", SMALL_LIGHT, SOFT, t)
-    part = 1 if d.get("status") == "landed" else d.get("part") or 0
-    c.bar(58, part, color, 2, 7, W - 2)
-    c.picture(plane(WHITE), int(7 + (W - 22) * part), 53)
-
-
 # ---- the airport ---------------------------------------------------------------------------------
 
 STATUS = {"LANDING": SKY, "ON TIME": WHITE, "DELAYED": RED, "IN FLIGHT": SKY,
@@ -410,7 +386,7 @@ def setup(c, t, d, logos):
         c.text(68, y, line, name, color, room=60)
 
 
-ALL = {f.__name__: f for f in (coming, favorite, overhead, new_plane, friend_overhead, rare, tracked, pickup, airport, home, setup)}
+ALL = {f.__name__: f for f in (coming, favorite, overhead, new_plane, friend_overhead, rare, tracked, airport, home, setup)}
 
 
 def draw(name, c, t, d, logos):

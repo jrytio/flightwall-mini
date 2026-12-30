@@ -26,7 +26,7 @@ DATA = os.environ.get("WALL_DATA", "/data")
 FPS = 12
 DEFAULTS = {
     "show": {k: True for k in TURNS + NEWS}, "order": TURNS, "stay": 15,      # seconds each screen stays
-    "brightness": 70, "drive": 15, "curb": 15, "airport": "",
+    "brightness": 70, "airport": "",
     "radius": 150, "neat": ["A380", "A350", "A340", "787", "777", "747", "Oddities"], "neat_more": [], "ahead": 15,     # neat planes: miles, which, minutes of warning
     "favorites": [],                                                          # types, flight numbers, registrations that raise the alarm
     "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
@@ -95,11 +95,9 @@ class Wall:
             return [one(p["hex"], p) for p in s.planes if not p.get("coming")]
         if key == "coming":
             return [one(p["hex"], p) for p in sorted((p for p in s.planes if p.get("coming")), key=lambda p: p["nearest"]["at"])[:4]]
-        if key == "pickup":
-            return [one(person(p), p) for p in s.people if p.get("pickup")]
         if key == "tracked":
             soon = lambda p: p.get("part") is not None or p.get("status") or (p.get("departs") or p["sort"]) - now < 2 * 86400
-            return [one(person(p), p) for p in s.people if soon(p) and not (p.get("pickup") and self.settings["show"]["pickup"])]
+            return [one(person(p), p) for p in s.people if soon(p)]
         if key == "airport":
             out = []
             for side in ("in", "out"):
@@ -119,7 +117,7 @@ class Wall:
         want, whole = self.settings["stay"], self.settings["round"]
         planes = len(self.screens("overhead"))
         for one, least in ((False, 8), (True, 5)):
-            most = {k: 1 if one else MOST.get(k, 2) for k in TURNS + [QUIET]}
+            most = {k: 1 if one else MOST for k in TURNS + [QUIET]}
             for stay in range(want, min(want, least) - 1, -1):
                 left = whole - sum(s.seconds for k in TURNS + [QUIET] if k != "overhead" for s in self.screens(k, stay)[:most[k]])
                 if left >= (stay if planes else 0):
@@ -493,7 +491,7 @@ async def settings(request):
     for k, v in (b.get("show") or {}).items():
         if k in DEFAULTS["show"]:
             s["show"][k] = bool(v)
-    for k, low, high in (("radius", 10, 200), ("near", 2, 200), ("lowest", 0, 45000), ("highest", 0, 45000), ("round", 60, 180), ("see", 2, 60), ("ahead", 2, 30), ("brightness", 5, 100), ("stay", 5, 60), ("drive", 0, 180), ("curb", 0, 90)):
+    for k, low, high in (("radius", 10, 200), ("near", 2, 200), ("lowest", 0, 45000), ("highest", 0, 45000), ("round", 60, 180), ("see", 2, 60), ("ahead", 2, 30), ("brightness", 5, 100), ("stay", 5, 60)):
         if k in b:
             s[k] = max(low, min(high, int(b[k])))
     if "order" in b:

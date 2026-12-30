@@ -3,10 +3,10 @@ News jumps the line; afterwards the screen it pushed aside comes back and the li
 import time
 from dataclasses import dataclass, field
 
-TURNS = ["coming", "overhead", "airport", "tracked", "pickup"]
+TURNS = ["coming", "overhead", "airport", "tracked"]
 QUIET = "home"                          # the clock and the weather: only in the line while there are no planes to show
 NEWS = ["favorite", "new_plane", "rare", "friend_overhead"]
-MOST = {"pickup": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
+MOST = 2                                # how many of one kind in a row. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news
 
 
@@ -41,10 +41,10 @@ class Line:
         self.last = {k: at for k, at in self.last.items() if now - at < 6 * 3600}
         self.last[key, id] = now
 
-    def next(self, order, items, most=MOST):
+    def next(self, order, items, most={}):
         """`items(key)` gives the screens of that kind there are right now. Those that waited longest come first."""
         for _ in range(len(order) + 1):
-            if self.at in order and len(self.had) < most.get(self.at, 2):
+            if self.at in order and len(self.had) < most.get(self.at, MOST):
                 left = [s for s in items(self.at) if s.id not in self.had]
                 if left:
                     s = min(left, key=lambda s: self.last.get((s.key, s.id), 0))

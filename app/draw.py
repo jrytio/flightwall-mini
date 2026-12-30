@@ -147,11 +147,6 @@ class Canvas:
             img = img.crop((0, 0, max(1, int(img.width * part)), img.height))
         self.img.paste(img, (left, up), img.getchannel("A"))
 
-    def bar(self, y, part, color, h=2, x0=0, x1=W):
-        self.d.rectangle((x0, y, x1 - 1, y + h - 1), fill=FAINT)
-        if part > 0:
-            self.d.rectangle((x0, y, x0 + max(1, round((x1 - x0) * min(1, part))) - 1, y + h - 1), fill=color)
-
     def arrow(self, cx, cy, step, color=AMBER, r=4):
         """An arrow in one of eight directions, clockwise from straight up."""
         dx, dy = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))[step % 8]
