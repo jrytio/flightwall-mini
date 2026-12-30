@@ -3,16 +3,17 @@ News jumps the line; afterwards the screen it pushed aside comes back and the li
 import time
 from dataclasses import dataclass, field
 
-TURNS = ["santa", "overhead", "airport", "playing", "tracked", "pickup", "board", "home"]
-NEWS = ["new_plane", "rare", "friend_overhead", "started", "arrived", "doorbell"]
-MOST = {"playing": 3, "pickup": 3, "santa": 3}      # how many of one kind in a row; of the others two. The rest has its turn the next time round
+TURNS = ["coming", "overhead", "airport", "tracked"]
+QUIET = "home"                          # the clock and the weather: only in the line while there are no planes to show
+NEWS = ["favorite", "new_plane", "rare", "friend_overhead"]
+MOST = 2                                # how many of one kind in a row. The rest has its turn the next time round
 STALE = 60                              # news that had to wait longer than this is no news
 
 
 @dataclass
 class Screen:
     key: str                # which screen, as in scenes.ALL
-    id: str = ""            # which plane, person, book...
+    id: str = ""            # which plane, person...
     data: dict = field(default_factory=dict)
     seconds: float = 10
     kind: str = "live"      # "live" in its turn, "news" jumped the line, "sample" asked for on the page
@@ -25,10 +26,9 @@ class Screen:
 
 
 def order(wanted):
-    """The order from the page, with whatever it doesn't know yet at the end. Only Santa goes first: he has just one day."""
+    """The order from the page, with whatever it doesn't know yet at the end."""
     known = [k for k in dict.fromkeys(wanted if isinstance(wanted, list) else []) if k in TURNS]
-    new = [k for k in TURNS if k not in known]
-    return [k for k in new if k == "santa"] + known + [k for k in new if k != "santa"]
+    return known + [k for k in TURNS if k not in known]
 
 
 class Line:
@@ -41,10 +41,10 @@ class Line:
         self.last = {k: at for k, at in self.last.items() if now - at < 6 * 3600}
         self.last[key, id] = now
 
-    def next(self, order, items):
+    def next(self, order, items, most={}):
         """`items(key)` gives the screens of that kind there are right now. Those that waited longest come first."""
         for _ in range(len(order) + 1):
-            if self.at in order and len(self.had) < MOST.get(self.at, 2):
+            if self.at in order and len(self.had) < most.get(self.at, MOST):
                 left = [s for s in items(self.at) if s.id not in self.had]
                 if left:
                     s = min(left, key=lambda s: self.last.get((s.key, s.id), 0))

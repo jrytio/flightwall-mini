@@ -5,7 +5,6 @@ import datetime
 import ipaddress
 import json
 import os
-import random
 import re
 import socket
 import threading
@@ -15,24 +14,28 @@ from dataclasses import replace
 from aiohttp import WSMsgType, web
 from PIL import Image
 
-from . import airport, feed, samples, santa, scenes
+from . import airport, feed, samples, scenes
 from .draw import H, W, Canvas, rgb565
 from .logos import Logos
-from .snow import LASTS, snowfall
 from .sources import Sources, State, Store
 from .times import is_off
-from .turns import MOST, NEWS, STALE, TURNS, Line, Screen, order
+from .turns import MOST, NEWS, QUIET, STALE, TURNS, Line, Screen, order
+from .watch import KINDS, NEAT, WAYS, names
 
 DATA = os.environ.get("WALL_DATA", "/data")
 FPS = 12
 DEFAULTS = {
     "show": {k: True for k in TURNS + NEWS}, "order": TURNS, "stay": 15,      # seconds each screen stays
-    "radius": 8, "names": {}, "dim_for_tv": True, "dim_to": 15, "brightness": 70, "drive": 15, "curb": 15, "airport": "",
-    "snow": True,                                                             # between the screens, from December to February
-    "lights": True,                                                           # behind Santa's sleigh, or sparkles
+    "brightness": 70, "airport": "",
+    "radius": 150, "neat": ["A380", "A350", "A340", "787", "777", "747", "Oddities"], "neat_more": [], "ahead": 15,     # neat planes: miles, which, minutes of warning
+    "favorites": [],                                                          # types, flight numbers, registrations that raise the alarm
+    "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
+    "round": 120, "first": "interesting",                                     # seconds in which all has its turn, and which planes when not all fit
+    "view": ["NE", "E", "SE"], "see": 25,                                     # what can be seen from the house: which sides, how many miles
     "off": False, "off_from": "23:00", "off_to": "07:00",                     # every day the wall is dark between these
 }
 DARK = bytes(W * H * 2)
+PAGE = os.path.join(os.path.dirname(__file__), "static", "index.html")
 SICK, DEAD = 30, 120            # seconds without a new look at the picture: when we say so, and when we give up
 
 
@@ -42,7 +45,11 @@ class Wall:
         self.settings = json.loads(json.dumps(DEFAULTS))
         saved = self.load(self.path, {})
         self.settings["show"].update({k: bool(v) for k, v in (saved.get("show") or {}).items() if k in DEFAULTS["show"]})
-        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k != "show"})
+        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds")})
+        self.settings["kinds"].update({k: bool(v) for k, v in (saved.get("kinds") or {}).items() if k in KINDS})
+        if "radius" in saved and "near" not in saved:
+            # from before there were filters, when a small radius was the only way to see less
+            self.settings["radius"] = DEFAULTS["radius"]
         self.settings["order"] = order(self.settings["order"])
         with open(os.path.join(DATA, "config.json")) as f:
             self.cfg = json.load(f)
@@ -75,30 +82,22 @@ class Wall:
 
     # ---- what comes next ----
 
-    def screens(self, key):
+    def screens(self, key, stay=None):
         """What there is to show right now of one kind."""
-        s, now, stay = self.state, time.time(), self.settings["stay"]
+        s, now, stay = self.state, time.time(), stay or self.settings["stay"]
+        one = lambda id, data, seconds=stay: Screen(key, id, data, seconds)
+        if key == QUIET:
+            return [] if self.screens("overhead") or self.screens("coming") else [one("", self.weather())]
         if not self.settings["show"][key]:
             return []
-        one = lambda id, data, seconds=stay: Screen(key, id, data, seconds)
         person = lambda p: f"{p['who']} {p['number']} {p['day']}"
-        if key == "santa":
-            d = self.santa()
-            if d and d["phase"] == "done":
-                return [one("morning", {**d, "view": "morning"})]       # Christmas morning: only your house and its lights
-            city = [one("city", {**d, "view": "city"}, 13)] if d and d["phase"] == "there" else []      # as long as he is there
-            return [one("", d), one("globe", {**d, "view": "globe"}, max(stay, 20)), *city] if d else []       # the globe needs a moment for his trip
         if key == "overhead":
-            return [one(p["hex"], p) for p in s.planes[:6]]
-        if key == "playing":
-            return [one(p["key"], p) for p in s.sessions]
-        if key == "pickup":
-            return [one(person(p), p) for p in s.people if p.get("pickup")]
+            return [one(p["hex"], p) for p in s.planes if not p.get("coming")]
+        if key == "coming":
+            return [one(p["hex"], p) for p in sorted((p for p in s.planes if p.get("coming")), key=lambda p: p["nearest"]["at"])[:4]]
         if key == "tracked":
             soon = lambda p: p.get("part") is not None or p.get("status") or (p.get("departs") or p["sort"]) - now < 2 * 86400
-            return [one(person(p), p) for p in s.people if soon(p) and not (p.get("pickup") and self.settings["show"]["pickup"])]
-        if key == "board":
-            return [one(c["id"], c) for c in s.cards]
+            return [one(person(p), p) for p in s.people if soon(p)]
         if key == "airport":
             out = []
             for side in ("in", "out"):
@@ -110,15 +109,29 @@ class Wall:
                     every = max(3.5, stay / turns)
                     out.append(one(side, {"side": side, "every": every}, every * turns))
             return out
-        return [one("", self.weather())]
+        return []
+
+    def fit(self):
+        """What goes into one round, so that it takes no longer than asked for: (seconds a screen stays, how many of each kind).
+        The planes fill what the other screens leave. When those leave nothing, everything gets shorter, and then only one of a kind."""
+        want, whole = self.settings["stay"], self.settings["round"]
+        planes = len(self.screens("overhead"))
+        for one, least in ((False, 8), (True, 5)):
+            most = {k: 1 if one else MOST for k in TURNS + [QUIET]}
+            for stay in range(want, min(want, least) - 1, -1):
+                left = whole - sum(s.seconds for k in TURNS + [QUIET] if k != "overhead" for s in self.screens(k, stay)[:most[k]])
+                if left >= (stay if planes else 0):
+                    return stay, {**most, "overhead": min(planes, int(left // stay))}
+        return stay, {**most, "overhead": min(planes, 1)}
 
     def round(self):
         """How long it takes until everything had its turn, in seconds."""
-        return round(sum(s.seconds for k in TURNS for s in self.screens(k)[:MOST.get(k, 2)]))
+        stay, most = self.fit()
+        return round(sum(s.seconds for k in TURNS + [QUIET] for s in self.screens(k, stay)[:most[k]]))
 
     def valid(self, s):
         """Whether this screen still has something to say."""
-        return any(x.same(s) for x in self.screens(s.key)) if s.key in TURNS else False
+        return any(x.same(s) for x in self.screens(s.key)) if s.key in TURNS + [QUIET] else False
 
     def news(self, now):
         """The next news to show, once what is too old or already up is gone."""
@@ -128,27 +141,32 @@ class Wall:
             scene, d, _, at = a
             if now - at > STALE:
                 return False
-            return scene != "new_plane" or d["hex"] in over and not (on and on.key in ("overhead", "new_plane") and on.id == d["hex"])
+            if scene == "favorite":
+                return d["hex"] in over
+            if scene == "coming":
+                return any(p["hex"] == d["hex"] and p.get("coming") for p in self.state.planes)
+            return scene != "new_plane" or d["hex"] in over and not (on and on.key in ("overhead", "new_plane", "favorite") and on.id == d["hex"])
         self.state.alerts[:] = [a for a in self.state.alerts if good(a)]
         return self.state.alerts[0] if self.state.alerts else None
 
     def pick(self, now):
         if self.queue:
             scene, d = self.queue.pop(0)
-            return Screen(scene, "", d, 13 if d.get("view") else 9, "sample")
+            return Screen(scene, "", d, 9, "sample")
         if self.off():
             return Screen("home", "", self.weather(), 10)       # for the page only. Nobody is asked anything now, so there is nothing else to tell
         news = self.news(now)
         if news:
             scene, d, seconds, _ = self.state.alerts.pop(0)
             id = d.get("hex") or d.get("id") or ""
-            if scene in ("new_plane", "arrived"):
-                self.line.shown("overhead" if scene == "new_plane" else "board", id)
+            if scene in ("new_plane", "coming", "favorite"):
+                self.line.shown({"new_plane": "overhead", "favorite": "overhead"}.get(scene, scene), id)
             return Screen(scene, id, d, seconds, "news")
         held, self.held = self.held, None
         if held and self.valid(held):
             return held
-        return self.line.next(self.settings["order"], self.screens) or Screen("blank", seconds=3)
+        stay, most = self.fit()
+        return self.line.next(self.settings["order"] + [QUIET], lambda k: self.screens(k, stay)[:most[k]] if k == "overhead" else self.screens(k, stay), most) or Screen("blank", seconds=3)
 
     def aside(self, s, now):
         """Something more urgent comes in. Keep what was on for afterwards, with the time it had left."""
@@ -164,15 +182,6 @@ class Wall:
         if s and s.kind == "live":
             s.until = min(s.until, time.time() + self.settings["stay"]) if self.valid(s) else 0
 
-    def santa(self):
-        d = santa.where(self.cfg["lat"], self.cfg["lon"], time.time())
-        return d and {**d, **self.wishes()}
-
-    def wishes(self):
-        """How Santa should look here."""
-        own = lambda name: (path, os.path.getmtime(path)) if os.path.exists(path := os.path.join(DATA, name)) else None
-        return {"lighthouse": bool(self.cfg.get("lighthouse")), "lights": self.settings["lights"], "house": own("house.png"), "morning": own("house-morning.png")}
-
     def weather(self):
         """The last weather we heard, as long as it still says something about now."""
         w = self.state.weather
@@ -180,25 +189,13 @@ class Wall:
 
     def fresh(self, s):
         """While a screen is up, keep its numbers live."""
-        if s.key in ("overhead", "new_plane"):
+        if s.key in ("overhead", "new_plane", "coming", "favorite"):
             return next((p for p in self.state.planes if p["hex"] == s.id), s.data)
         if s.key == "airport":
             return {**s.data, "code": self.src.airport.here["code"], "rows": self.state.airport.get(s.id, [])}
-        if s.key == "santa":
-            view = s.id or s.data.get("view")
-            return s.data if view == "city" else {**(self.santa() or s.data), "view": view}
         if s.kind == "live" and s.key != "blank":
             return next((x.data for x in self.screens(s.key) if x.id == s.id), s.data)
         return s.data
-
-    async def ready(self, d):
-        """Fetch a title logo just before it is needed."""
-        what = (d.get("logo") or "").split(":")[0]
-        if what in ("tv", "movie", "book"):
-            try:
-                await asyncio.wait_for(self.src.stories.need_cover(d) if what == "book" else self.src.need_title(d["logo"]), 6)
-            except Exception:
-                pass
 
     async def run(self):
         while True:
@@ -219,9 +216,6 @@ class Wall:
     def well(self):
         return bool(self.drawn) and self.still() < SICK
 
-    def snows(self):
-        return self.settings["snow"] and time.localtime(time.time()).tm_mon in (12, 1, 2)
-
     def draw(self, key, began, data):
         c = Canvas()
         scenes.draw(key, c, time.time() - began, data, self.logos)
@@ -229,13 +223,10 @@ class Wall:
 
     async def step(self):
         now, on = time.time(), self.now
-        d = self.settings["show"]["santa"] and self.santa()
-        if d and d["phase"] == "there" and self.src.once(("santa", d["at"]["city"]), 48):
-            self.state.alert("santa", {**d, "view": "city"}, 13)
-        if d and d["here"] and self.src.once(("santa", "here"), 48):
-            self.state.alert("santa", d, 25)
+        if on and on.kind == "live" and on.key == QUIET and not self.off() and not self.valid(on):
+            on.until = now          # there is a plane: the clock makes way at once
         news = self.news(now)
-        jump = on and now < on.until and (on.kind == "live" and (news or self.queue) or news and news[0] == "doorbell" and on.key != "doorbell")
+        jump = on and now < on.until and (on.kind == "live" and (news or self.queue) or news and news[0] == "favorite" and on.key != "favorite")
         if not on or now >= on.until or jump:
             if jump:
                 self.aside(on, now)
@@ -243,23 +234,20 @@ class Wall:
             if on and on.kind == nxt.kind == "live" and nxt.same(on):
                 on.until = now + nxt.seconds      # there is nothing else: it just stays
             else:
-                await self.ready(nxt.data)
                 nxt.came = time.time()
                 nxt.began, nxt.until = nxt.came - nxt.began, nxt.came + nxt.seconds
                 self.before, self.now = self.last, nxt
             await self.tell()
         s = self.now
-        t, snow = time.time() - s.came, s.key != "doorbell" and self.snows()
+        t = time.time() - s.came
         this = (s.key, s.began, s.data if s.kind == "sample" else self.fresh(s))
         img = self.draw(*this)
         self.last = this
-        if self.before and t < (LASTS if snow else 0.45):
+        if self.before and t < 0.45:
             old = self.draw(*self.before)
         else:
             old = self.before = None
-        if old and snow:
-            img = snowfall(old, img, t, int(s.came))
-        elif old:
+        if old:
             # the new screen pushes the old one up
             edge = int(H * scenes.ease(t / 0.45))
             both = Image.new("RGB", (W, H))
@@ -296,8 +284,7 @@ class Wall:
     def light(self):
         if self.off():
             return 0
-        dim = self.settings["dim_for_tv"] and self.state.tv
-        return self.settings["dim_to"] if dim else self.settings["brightness"]
+        return self.settings["brightness"]
 
     def flighty(self):
         """What came from the Mac: when, whether the app is open there, and the flights. The file is written again every quarter of an hour."""
@@ -308,21 +295,18 @@ class Wall:
         flights = [{"who": f["who"], "flight": f["flight"], "date": f["date"], "way": f"{f['from']['code']} to {f['to']['code']}"} for f in d["flights"] if f["date"] >= today]
         return {"at": os.path.getmtime(os.path.join(DATA, "flighty.json")), "open": d["open"], "flights": flights}
 
-    def where_santa(self):
-        """For the page, in a few words. Nothing when it isn't Christmas: then the page doesn't mention him."""
-        d = self.santa()
-        if not d:
-            return None
-        on = {"ready": "Getting ready at the North Pole", "done": "Back at the North Pole", "there": f"At {d['at']['city']} now", "flying": f"On his way to {d.get('to', d['at'])['city']}"}[d["phase"]]
-        return on + (f". He was here at {scenes.clock(d['comes'])}" if d["been"] else f". Here around {scenes.clock(d['comes'])}")
+    def on_the_way(self):
+        """For the page: the neat planes that are about to come into view, soonest first."""
+        return [{"what": p.get("type_name") or p["type"], "at": p["nearest"]["at"], "miles": round(p["nearest"]["miles"]), "way": scenes.compass_word(p["nearest"]["bearing"])}
+                for p in sorted((p for p in self.state.planes if p.get("coming")), key=lambda p: p["nearest"]["at"])]
 
     def status(self):
         s = self.now or Screen("blank")
-        return {"scene": s.key, "kind": s.kind, "held": self.held and self.held.key, "round": self.round(), "light": self.light(), "off": self.off(), "tv": self.state.tv, "health": self.state.health, "settings": self.settings,
-                "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "stories": self.src.stories.asks, "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
-                "santa": self.where_santa(), "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
+        return {"page": os.path.getmtime(PAGE), "scene": s.key, "kind": s.kind, "held": self.held and self.held.key, "round": self.round(), "light": self.light(), "off": self.off(), "health": self.state.health, "settings": self.settings,
+                "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
+                "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
                 "walls": [{k: l[k] for k in ("version", "signal", "since", "free", "low")} for l in self.links.values()],
-                "live": {"overhead": len(self.state.planes), "playing": len(self.state.sessions), "board": [sum(c["rank"] == k for c in self.state.cards) for k in (0, 1, 2)], "tracked": len(self.state.people)},
+                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "coming": self.on_the_way(), "tracked": len(self.state.people)},
                 "seen": self.src.store.counts(), "people": [{k: p.get(k) for k in ("who", "number", "part", "lands", "status", "day")} for p in self.state.people]}
 
     async def tell(self):
@@ -369,7 +353,7 @@ async def guard(request, handler):
 
 @routes.get("/")
 async def page(request):
-    return web.FileResponse(os.path.join(os.path.dirname(__file__), "static", "index.html"))
+    return web.FileResponse(PAGE)
 
 
 @routes.get("/healthz")
@@ -485,12 +469,10 @@ async def ws(request):
 @routes.post("/api/show/{name}")
 async def show(request):
     name = request.match_info["name"]
-    lib = [x for x in wall.src.library if x["logo"].startswith("tv:")]   # the samples are episodes
-    shots = samples.make(name, random.sample(lib, min(3, len(lib))) if lib else (), wall.src.stories.shelf[:3], wall.src.airport.here["code"])
+    shots = samples.make(name, wall.src.airport.here["code"])
     if not shots:
         raise web.HTTPNotFound()
     for _, d in shots:
-        d.update(wall.wishes() if name == "santa" else {})
         key = d.get("logo") or ""
         if key.startswith("airline:"):
             try:
@@ -509,7 +491,7 @@ async def settings(request):
     for k, v in (b.get("show") or {}).items():
         if k in DEFAULTS["show"]:
             s["show"][k] = bool(v)
-    for k, low, high in (("radius", 2, 40), ("dim_to", 0, 100), ("brightness", 5, 100), ("stay", 5, 60), ("drive", 0, 180), ("curb", 0, 90)):
+    for k, low, high in (("radius", 10, 200), ("near", 2, 200), ("lowest", 0, 45000), ("highest", 0, 45000), ("round", 60, 180), ("see", 2, 60), ("ahead", 2, 30), ("brightness", 5, 100), ("stay", 5, 60)):
         if k in b:
             s[k] = max(low, min(high, int(b[k])))
     if "order" in b:
@@ -519,7 +501,18 @@ async def settings(request):
     for k in ("off_from", "off_to"):
         if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(b.get(k))):
             s[k] = b[k]
-    for k in ("dim_for_tv", "snow", "lights"):
+    for k, known in (("neat", NEAT), ("view", WAYS)):
+        if isinstance(b.get(k), list):
+            s[k] = [x for x in known if x in b[k]]
+    if isinstance(b.get("neat_more"), str):
+        s["neat_more"] = list(dict.fromkeys(re.findall(r"[A-Z0-9]{2,4}", b["neat_more"].upper())))[:30]
+    if isinstance(b.get("favorites"), str):
+        s["favorites"] = names(b["favorites"])
+    if b.get("first") in ("interesting", "newest"):
+        s["first"] = b["first"]
+    if isinstance(b.get("kinds"), dict):
+        s["kinds"].update({k: bool(v) for k, v in b["kinds"].items() if k in KINDS})
+    for k in ("only_seen",):
         if k in b:
             s[k] = bool(b[k])
     if "airport" in b:
@@ -528,23 +521,10 @@ async def settings(request):
             return web.json_response({"error": "No airport with that code. Use the three letters, like BOS or LHR."}, status=400)
         s["airport"] = a["code"]
         wall.state.airport = {}
-    if isinstance(b.get("names"), dict):
-        s["names"] = {str(k)[:60]: str(v).strip()[:24] for k, v in list(b["names"].items())[:40] if str(v).strip()}
     wall.save(wall.path, s)
     wall.settled()
     if "airport" in b:
         await wall.src.again("radar", "timetable")
-    await wall.tell()
-    return web.json_response(wall.status())
-
-
-@routes.post("/api/stories")
-async def stories(request):
-    """The key for Stories. It goes in here and never comes out again."""
-    wrong = await wall.src.stories.connect((await request.json()).get("key"))
-    if wrong:
-        return web.json_response({"error": wrong}, status=400)
-    await wall.src.again("stories", "books")
     await wall.tell()
     return web.json_response(wall.status())
 
@@ -556,23 +536,13 @@ async def airports(request):
 
 @routes.post("/api/aeroapi")
 async def aeroapi(request):
-    """The key for the airport's timetable, the same way."""
+    """The key for the airport's timetable. It goes in here and never comes out again."""
     wrong = await wall.src.airport.connect((await request.json()).get("key"))
     if wrong:
         return web.json_response({"error": wrong}, status=400)
     await wall.src.again("timetable")
     await wall.tell()
     return web.json_response(wall.status())
-
-
-@routes.get("/api/people")
-async def people(request):
-    """Plex users, to give them the names the wall should use."""
-    t = wall.cfg.get("tautulli")
-    if not t:
-        return web.json_response([])
-    d = (await wall.src.get(t["url"] + "/api/v2", params={"apikey": t["key"], "cmd": "get_users"}))["response"]["data"]
-    return web.json_response([{"user": u["username"], "name": wall.settings["names"].get(u["username"], ""), "plex": u.get("friendly_name")} for u in d if u.get("is_active") and u.get("username") not in ("Local", None)])
 
 
 @routes.post("/api/flights")

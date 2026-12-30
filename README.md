@@ -1,8 +1,7 @@
 # FlightWall Mini, run by your own server
 
 New firmware for a retail **FlightWall Mini** (the 128 x 64 LED wall) and a small server that draws everything it shows:
-planes over your house, your airport's arrivals and departures, friends' flights, what is playing on Plex, new shows and
-movies, the doorbell, clock and weather.
+planes over your house, your airport's arrivals and departures, friends' flights, clock and weather.
 
 ![Every screen, with made-up data](docs/screens.png)
 
@@ -24,7 +23,7 @@ movies, the doorbell, clock and weather.
 2. **[Open the wall and put the firmware on it](docs/flashing.md).** You need a screwdriver, a USB-A to USB-A data cable, and a
    Linux computer with Docker.
 3. **Scan the QR code** on the wall with your phone, pick your Wi-Fi, and the wall shows the server's picture.
-4. **[Connect what you have](docs/setup.md#connect-your-apps):** Plex, your media library, Home Assistant, Flighty, the airport's timetable.
+4. **[Connect what you have](docs/setup.md#connect-your-apps):** Home Assistant, Flighty, the airport's timetable.
    All of it is optional. Planes overhead and the clock work without any account.
 
 ## What it can show
@@ -33,53 +32,21 @@ In turn, in the order you drag them into, each for as long as you like:
 
 | Screen | Needs |
 | --- | --- |
+| Neat planes on the way: what is about to come into view, when it is nearest and where to look | nothing |
+| Favorites: the wall flashes when a type, flight number or registration of yours is on its way | nothing |
 | Planes overhead: airline, route, type, height, which way it flies and where to look | nothing |
 | Airport board: landed, landing, taxiing and departed | nothing |
 | ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key (has a free monthly allowance) |
 | Followed flights: when they leave, where they are, when they land | a flight number, or the Flighty app on a Mac |
-| Picking someone up: when to leave for the airport | the same |
-| Now playing | Plex with Tautulli |
-| Arrivals at home: new and coming shows and movies | a media library manager, see [the setup](docs/setup.md#connect-your-apps) |
-| Clock and weather | Home Assistant, for the weather |
-| Santa, on Christmas Eve: where he is and when he is at your house | nothing |
+| Clock and weather, while there are no planes to show | Home Assistant, for the weather |
 
-And news that jumps the line: a plane comes over, a rare or military plane, somebody you know flies by, somebody pressed play,
-something new at home, the doorbell. After it the wall goes back to the screen it interrupted, for the time it had left.
-
-From December to February it snows between the screens. There is a switch for that on the page, under Speed.
-
-### And once a year
-
-![Santa flies around the wall in the snow, with Rudolph in front](docs/santa.gif)
-
-From December 23 to 25 Santa takes the first spot, with Rudolph in front and a string of Christmas lights behind the sleigh (or sparkles, there
-is a switch on the page). The wall shows which city he is in, how long until he reaches you, how
-many gifts he has left behind and how far away he is. On a second screen the earth turns under him, past every stop he has made. When he comes
-into a city, that jumps the line: he flies past the Eiffel Tower, the Colosseum or whatever stands there, and presents come down on parachutes.
-As long as he is there, the city keeps its place in the round.
-There is a moving picture for each of his more than 100 stops, and for your house too.
-
-![The earth turns under Santa, then he flies into Paris, Rome and your house](docs/santa-world.gif)
-
-The server works out his route from the time zones, around midnight in every place, so it needs no account and asks nobody. Do you live by the
-sea? `"lighthouse": true` in `config.json` puts a lighthouse next to your house. And he can come to your real house: paint it as a PNG of
-128×64 dots with a transparent background (the ground begins at row 58, the lighthouse needs the last 24 dots on the right) and save it as
-`house.png` in the data folder. An animated PNG moves at its own speed, so the lights on your
-roof can blink.
-
-When he is back at the North Pole, the wall shows your house and "Merry Christmas!" for the rest of the day. A `house-morning.png` next to the
-other one can look different: put your cat in the window, or have a snowball fight in the yard.
-
-Can't wait? This shows him for a moment on any day:
-
-```sh
-curl -X POST -H "X-Wall: 1" http://YOUR-SERVER:8770/api/show/santa
-```
+And news that jumps the line: a plane comes over, a rare or military plane, somebody you know flies by.
+After it the wall goes back to the screen it interrupted, for the time it had left.
 
 ## How it works
 
 ```
- planes, timetable, Plex, media library,
+ planes, timetable,
  Home Assistant, Flighty
               |
               v
@@ -94,7 +61,7 @@ curl -X POST -H "X-Wall: 1" http://YOUR-SERVER:8770/api/show/santa
 
 | Folder | What |
 | --- | --- |
-| `app/` | The server. `sources.py`, `airport.py` and `stories.py` get the news, `turns.py` decides whose turn it is, `scenes.py` draws every screen, `static/` is the page |
+| `app/` | The server. `sources.py` and `airport.py` get the news, `turns.py` decides whose turn it is, `scenes.py` draws every screen, `static/` is the page |
 | `firmware/` | The wall's own program (C++, PlatformIO), `build.sh` and `usb.sh` |
 | `tools/` | Flighty reader, picture of all screens, fonts for the firmware |
 | `tests/` | `tests.test_wall` for the server, `tests.test_firmware` runs the wall's own C++ against it |
@@ -117,7 +84,6 @@ give it a sample in `app/samples.py`, and put it into the line in `app/turns.py`
 - [adsb.fi](https://adsb.fi/) for plane positions (free for personal use), [adsbdb](https://www.adsbdb.com/) and
   [VRS standing data](https://github.com/vradarserver/standing-data) for routes,
   [airline-logos](https://github.com/Jxck-S/airline-logos), [OurAirports](https://ourairports.com/data/) for the list of airports.
-- [Natural Earth](https://www.naturalearthdata.com/) for the globe under Santa.
 - [flighty-mcp](https://github.com/LukasHaas/flighty-mcp) for how to read Flighty's database.
 - [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT, in `firmware/lib`), and the X11
   bitmap fonts in `fonts/` (their terms are at the top of each file).

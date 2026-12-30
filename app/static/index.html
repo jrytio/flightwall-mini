@@ -58,6 +58,10 @@ h2+.note{margin:0 0 8px}
 .switch{appearance:none;flex:none;width:48px;height:28px;border-radius:14px;background:#3a3f48;position:relative;margin:0;cursor:pointer;transition:background .15s}
 .switch::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch:checked{background:var(--amber)}.switch:checked::after{transform:translateX(20px)}
+.pick{padding:12px 0;border-bottom:1px solid #2c3037;display:grid;gap:10px}.pick b{font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:40px;padding:6px 14px;border:0;border-radius:20px;background:var(--field);color:var(--soft);cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--amber);color:#121316;font-weight:500}
 .btn{background:var(--field);border:0;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer;font-weight:500}
 .btn:hover{background:#292d35}
 .btn.main{background:var(--amber);color:#1d1300;font-weight:600}.btn.main:hover{background:#ffc04d}
@@ -96,13 +100,6 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .row:has(+.open:not([hidden])),.row:has(+#hours:not([hidden])){border-bottom:0}
 .steps{margin:0 0 12px;padding-left:20px;color:var(--soft);font-size:14px}
 .steps b{color:var(--ink);font-weight:500}.steps a{color:var(--amber)}
-details{border-bottom:1px solid var(--line)}
-summary{display:flex;align-items:center;min-height:60px;cursor:pointer;list-style:none;gap:12px}
-summary::-webkit-details-marker{display:none}
-summary::after{content:"";width:9px;height:9px;margin:0 6px 4px auto;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}
-details[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
-.name{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0}
-.name span{min-width:0;overflow-wrap:anywhere}.name .in{max-width:170px}
 #toast{position:fixed;z-index:4;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,12px);background:#f1f2f4;color:#121316;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:.18s;max-width:calc(100vw - 32px)}
 #toast.up{opacity:1;transform:translate(-50%,0)}
 
@@ -134,7 +131,7 @@ details[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
 <main>
 <section id="s-screens">
   <h2>Speed</h2><div class="list" id="speed"></div>
-  <h2>In turn</h2><p class="note">Drag to change the order. Screens with nothing to show are skipped.</p><div class="list" id="turns"></div>
+  <h2>In turn</h2><p class="note">Drag to change the order. Screens with nothing to show are skipped. While there are no planes to show, the clock and weather take a turn.</p><div class="list" id="turns"></div>
   <h2>Jumps the line</h2><p class="note">Comes up the moment it happens. Then the wall goes on where it was.</p><div class="list" id="news"></div>
 </section>
 
@@ -143,7 +140,6 @@ details[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
   <h2>Follow a flight</h2>
   <form id="add"><label>Who is on it<input class="in" name="who" maxlength="24" autocomplete="off" placeholder="Sarah" required></label><label>Flight number<input class="in" name="flight" placeholder="DL225" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
   <label class="wide">Day it leaves<input class="in" type="date" name="date" required></label><p class="err wide" id="flightErr" role="alert"></p><button class="btn main wide">Follow</button></form>
-  <p class="note" id="pickNote"></p>
 </section>
 
 <section id="s-settings" hidden>
@@ -151,10 +147,15 @@ details[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
   <div class="list"><div class="row"><div class="t" id="airportNow"></div><button class="btn" id="airportChange" aria-expanded="false" aria-controls="finder">Change</button></div>
   <div class="finder" id="finder" hidden><input class="in" id="airportQ" type="search" placeholder="City, name or code" aria-label="Find an airport" autocomplete="off" spellcheck="false"><div class="hits" id="hits"></div></div></div>
   <h2>Light</h2><div class="list" id="light"></div>
-  <h2>Planes over the house</h2><div class="list" id="planes"></div>
-  <h2>Picking someone up</h2><div class="list" id="pick"></div>
-  <h2>People</h2>
-  <div class="list"><details><summary><div class="t">Names for Plex users<span>What the wall calls them</span></div></summary><div id="names" style="padding-bottom:12px"></div></details></div>
+  <h2>Favorites</h2><p class="note">The wall flashes when one of these is on its way into view, and again when you can see it.</p>
+  <div class="list"><div class="pick"><label for="favorites"><b>Planes and flight numbers</b></label><input class="in" id="favorites" placeholder="Like A380, BA117, N747BA" autocomplete="off" autocapitalize="characters" spellcheck="false"></div></div>
+  <h2>Where to look</h2><div class="list" id="area"></div>
+  <h2>Neat planes</h2><p class="note">These pass every filter, with a heads-up before they come into view.</p>
+  <div class="list"><div class="pick"><b>Which ones</b><div class="chips" id="neat" role="group" aria-label="Neat planes"></div></div>
+  <div class="pick"><label for="neatMore"><b>More types</b></label><input class="in" id="neatMore" placeholder="Type codes, like B762 F16" autocomplete="off" autocapitalize="characters" spellcheck="false"></div></div><div class="list" id="neatly"></div>
+  <h2>What you can see from here</h2><div class="list"><div class="pick"><b>Open sides</b><div class="chips" id="view" role="group" aria-label="Open sides"></div></div></div><div class="list" id="sight"></div>
+  <h2>Filters for all other planes</h2><p class="note">A plane has to pass all of these.</p><div class="list"><div class="pick"><b>Kinds</b><div class="chips" id="kinds" role="group" aria-label="Kinds of planes"></div></div></div><div class="list" id="planes"></div>
+  <h2>When there are too many</h2><p class="note" id="crowd"></p><div class="list"><div class="pick"><b>Who gets a turn</b><div class="chips" id="first" role="group" aria-label="Who gets a turn"></div><span class="note" id="firstNote" style="margin:0"></span></div></div><div class="list" id="whole"></div>
 </section>
 
 <section id="s-connections" hidden>
@@ -220,25 +221,17 @@ addEventListener("hashchange",go); go();
 
 /* ---- screens: what it is, what is going on there, show it now, on or off ---- */
 const live=k=>st.live[k]||0;
-const apps=()=>st.stories==="off"?"Plex":"Plex or Stories";
-const counts=(...l)=>l.filter(([n])=>n).map(([n,...w])=>w.length>1?many(n,...w):`${n} ${w[0]}`).join(", ");
 const TURNS={
-  santa:["Santa",()=>st.santa||"Back next Christmas"],
-  overhead:["Planes overhead",()=>live("overhead")?many(live("overhead"),"plane")+" over the house now":"None right now"],
+  coming:["Neat planes on the way",()=>{const c=st.live.coming||[];return c.length?`${c[0].what}, nearest at ${new Date(c[0].at*1000).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}, ${c[0].miles} mi ${c[0].way}`+(c.length>1?`, and ${c.length-1} more`:""):"None right now"}],
+  overhead:["Planes",()=>live("overhead")?many(live("overhead"),"plane")+" pass your filters"+(st.live.fits<live("overhead")?`, ${st.live.fits} fit in a round`:""):"None right now"],
   airport:["Airport board",()=>`Arrivals and departures at ${st.airport.code}`],
-  playing:["Now playing",()=>live("playing")?many(live("playing"),"person","people")+" on "+apps():"Nobody is on "+apps()],
-  tracked:["Followed flights",()=>live("tracked")?many(live("tracked"),"flight"):"Nobody is flying"],
-  pickup:["Picking someone up",()=>"Jumps the line when it's time to leave"],
-  board:["Arrivals at home",()=>counts([st.live.board[0],"on the way"],[st.live.board[1],"new"],[st.live.board[2],"coming up"])||"No new shows, movies or books"],
-  home:["Clock and weather",()=>"Always there"]};
+  tracked:["Followed flights",()=>live("tracked")?many(live("tracked"),"flight"):"Nobody is flying"]};
 const NEWS={
-  new_plane:["A plane comes over",()=>`Within ${many(st.settings.radius,"mile")} of the house`],
-  rare:["Rare planes",()=>"Military, emergencies, a type never seen here"],
-  friend_overhead:["Someone you know overhead",()=>"When a flight you follow passes by"],
-  started:["Someone pressed play",()=>"On "+apps()],
-  arrived:["Something new at home",()=>"A show, movie or book just came in"],
-  doorbell:["Doorbell",()=>"When somebody rings"]};
-const LABEL={...Object.fromEntries(Object.entries({...TURNS,...NEWS}).map(([k,[n]])=>[k,n])),setup:"Wi-Fi setup",blank:"Nothing to show"};
+  favorite:["Favorite alert",()=>st.settings.favorites.length?"Flashes for "+st.settings.favorites.join(", "):"Pick your favorites in Settings"],
+  new_plane:["A plane comes over",()=>"One that passes your filters comes into view"],
+  rare:["Neat and rare planes",()=>"A neat one in view, military, emergencies, a type never seen here"],
+  friend_overhead:["Someone you know overhead",()=>"When a flight you follow passes by"]};
+const LABEL={home:"Clock and weather",...Object.fromEntries(Object.entries({...TURNS,...NEWS}).map(([k,[n]])=>[k,n])),setup:"Wi-Fi setup",blank:"Nothing to show"};
 const parts={};
 for(const [box,list] of [["turns",TURNS],["news",NEWS]])for(const [k,[n,note]] of Object.entries(list)){
   const out=el("span"), sw=el("input",{type:"checkbox",className:"switch",id:"sw-"+k,"aria-label":n,onchange:()=>save({show:{[k]:sw.checked}},true)});
@@ -280,21 +273,28 @@ function drag(e,row){
 
 /* ---- settings ---- */
 const minutes=v=>v+" min", percent=v=>v+"%";
-const SLIDES=[["speed","stay","Each screen stays",5,60,1,v=>v+" s"],["light","brightness","Brightness",5,100,1,percent],["light","dim_to","Brightness while the TV plays",0,100,1,v=>v?v+"%":"off"],["planes","radius","How far to look",2,40,1,v=>v+" mi"],["pick","drive","Drive to the airport",0,180,5,minutes],["pick","curb","From landing to the curb",0,90,5,minutes]];
-const dim=el("input",{type:"checkbox",className:"switch",id:"dim",onchange:()=>save({dim_for_tv:dim.checked})});
-const lights=el("input",{type:"checkbox",className:"switch",id:"lights",onchange:()=>save({lights:lights.checked})}), lightsRow=el("div",{className:"row",hidden:true},el("label",{className:"t",htmlFor:"lights"},"Christmas lights behind Santa",el("span",{textContent:"Switched off, he leaves sparkles"})),lights);
-const snow=el("input",{type:"checkbox",className:"switch",id:"snow",onchange:()=>save({snow:snow.checked})});
+const feet=v=>v.toLocaleString()+" ft";
+const SLIDES=[["speed","stay","Each screen stays",5,60,1,v=>v+" s"],["light","brightness","Brightness",5,100,1,percent],["area","radius","Distance from home",10,200,5,v=>v+" mi"],["neatly","ahead","Heads-up before they come into view",2,30,1,minutes],["sight","see","How far you can see a plane",2,60,1,v=>v+" mi"],["planes","near","Farthest away",5,200,5,v=>v>=200?"no limit":v+" mi"],["planes","lowest","Lowest",0,45000,1000,v=>v?feet(v):"no limit"],["planes","highest","Highest",0,45000,1000,v=>v>=45000?"no limit":feet(v)],["whole","round","Longest full round",60,180,10,v=>v+" s"]];
 for(const [box,k,n,lo,hi,step,say] of SLIDES){
   let timer;
   const out=el("output"), r=el("input",{type:"range",id:"r-"+k,min:lo,max:hi,step});
   const draw=()=>{out.textContent=say(+r.value);r.style.setProperty("--at",(r.value-lo)/(hi-lo)*100+"%");r.setAttribute("aria-valuetext",out.textContent)};
   r.oninput=()=>{draw();clearTimeout(timer);timer=setTimeout(()=>save({[k]:+r.value},true),k==="brightness"?120:500)};
-  parts["r-"+k]={set:v=>{if(document.activeElement!==r||+r.value===v){r.value=v;draw()}},box:null};
-  const line=el("div",{className:"slide"},el("label",{htmlFor:"r-"+k},el("span",{textContent:n}),out),r); parts["r-"+k].box=line;
+  parts["r-"+k]={set:v=>{if(document.activeElement!==r||+r.value===v){r.value=v;draw()}}};
+  const line=el("div",{className:"slide"},el("label",{htmlFor:"r-"+k},el("span",{textContent:n}),out),r);
   $(box).append(line);
-  if(k==="stay"){line.append(parts.round=el("p",{className:"note",style:"margin:2px 0 0"}));$(box).append(el("div",{className:"row"},el("label",{className:"t",htmlFor:"snow"},"Snow between the screens",el("span",{textContent:"From December to February"})),snow),lightsRow)}
-  if(k==="brightness")$(box).append(el("div",{className:"row"},el("label",{className:"t",htmlFor:"dim"},"Dim while the living room TV plays"),dim));
+  if(k==="stay")line.append(parts.round=el("p",{className:"note",style:"margin:2px 0 0"}));
 }
+/* a row of buttons that are each on or off */
+const NEATS=["A380","A350","A340","A330","787","777","747","767","757","MD-11","Oddities"], WAYS=["N","NE","E","SE","S","SW","W","NW"], KINDS={airliner:"Airliners",regional:"Regional jets",jet:"Private jets",small:"Small planes",heli:"Helicopters",military:"Military"};
+const chips=(box,list,press)=>{const all=Object.fromEntries(list.map(([k,n])=>[k,el("button",{type:"button",textContent:n,"aria-pressed":"false",onclick:()=>press(k,all[k].getAttribute("aria-pressed")!=="true")})]));$(box).append(...Object.values(all));return on=>{for(const k in all)all[k].setAttribute("aria-pressed",on(k))}};
+const some=k=>(x,yes)=>save({[k]:yes?[...st.settings[k],x]:st.settings[k].filter(y=>y!==x)},true);
+const setNeat=chips("neat",NEATS.map(n=>[n,n]),some("neat")), setView=chips("view",WAYS.map(n=>[n,n]),some("view")), setKinds=chips("kinds",Object.entries(KINDS),(k,yes)=>save({kinds:{[k]:yes}},true));
+const FIRST={interesting:["Most interesting","Favorites first, then neat planes, military and rare ones, those in view, and the nearest of the rest."],newest:["Newest","Favorites first, then the ones that showed up last."]};
+const setFirst=chips("first",Object.entries(FIRST).map(([k,[n]])=>[k,n]),k=>save({first:k},true));
+$("favorites").onchange=()=>save({favorites:$("favorites").value});
+$("neatMore").onchange=()=>save({neat_more:$("neatMore").value});
+const flips=[["only_seen","Only where you can see them","On the open sides, or right above"]].map(([k,n,note])=>{const i=el("input",{type:"checkbox",className:"switch",id:k,onchange:()=>save({[k]:i.checked},true)});$("planes").append(el("div",{className:"row"},el("label",{className:"t",htmlFor:k},n,el("span",{textContent:note})),i));return [k,i]});
 const off=el("input",{type:"checkbox",className:"switch",id:"off",onchange:()=>save({off:off.checked})}), offNote=el("span");
 const hour=k=>{let timer;const i=el("input",{type:"time",className:"in",required:true,oninput:()=>{clearTimeout(timer);timer=setTimeout(()=>{if(i.value)save({[k]:i.value.slice(0,5)},true)},600)},onblur:()=>{if(!i.value&&st)i.value=st.settings[k]}});return i};
 const offFrom=hour("off_from"), offTo=hour("off_to"), hours=el("form",{id:"hours",onsubmit:e=>e.preventDefault()},el("label",{},"Off from",offFrom),el("label",{},"On again at",offTo));
@@ -307,7 +307,6 @@ $("airportQ").oninput=()=>{clearTimeout(typing);typing=setTimeout(async()=>{
   if(n!==asked)return;
   $("hits").replaceChildren(...list.map(a=>el("button",{type:"button",onclick:()=>{$("airportChange").click();save({airport:a.code})}},el("b",{textContent:a.code}),` ${a.city}`,el("span",{className:"note",style:"margin:0",textContent:a.name}))),...(q.length>1&&!list.length?[el("p",{className:"note",textContent:"No airport found."})]:[]));
 },180)};
-fetch("/api/people").then(r=>{if(!r.ok)throw 0;return r.json()}).then(list=>$("names").replaceChildren(...list.map(p=>{const i=el("input",{className:"in",maxLength:24,value:p.name,placeholder:p.plex||p.user,onchange:()=>save({names:{...st.settings.names,[p.user]:i.value}})});return el("label",{className:"name"},el("span",{textContent:p.plex||p.user}),i)}))).catch(()=>$("names").replaceChildren(el("p",{className:"note",textContent:"The Plex users couldn't be loaded."})));
 
 /* ---- flights ---- */
 const f=$("add"), today=new Date(); f.date.value=new Date(today-today.getTimezoneOffset()*6e4).toISOString().slice(0,10);
@@ -322,11 +321,7 @@ const LINKS=[
   {k:"radar",name:"Plane radar",of:["planes","radar"],what:"Planes over the house and at the airport"},
   {k:"aeroapi",name:"Airport timetable",of:["timetable"],what:()=>st.aeroapi?"Cities, gates and what takes off next":`$${(st.used*.005).toFixed(2)} of the free $5 used this month. It stops at $4.50`,need:()=>st.aeroapi,url:"/api/aeroapi",hint:"AeroAPI key",
     steps:()=>steps('Open <a href="https://www.flightaware.com/commercial/aeroapi/" target="_blank" rel="noopener">FlightAware AeroAPI</a> and sign up for the <b>Personal</b> plan.','In its portal, create an <b>API key</b> and paste it here.','The first $5 a month are free. The wall stops asking at $4.50.')},
-  {k:"plex",name:"Plex",of:["plex"],what:"Who is watching what"},
-  {k:"stories",name:"Stories",of:["stories","books"],what:"Who is listening or reading, and new books",need:()=>st.stories,url:"/api/stories",hint:"stories_…",
-    steps:()=>steps("In Stories, open <b>Your account</b>, then <b>API keys</b>.","Make a new key with <b>Everything you may do</b>. Only an admin's key with that level may see who is listening. The wall just looks.","Paste it here.")},
-  {k:"arr",name:"Sonarr and Radarr",of:["board","titles"],what:"New shows and movies, and their logos"},
-  {k:"ha",name:"Home Assistant",of:["home","weather"],what:"Doorbell, living room TV and weather"},
+  {k:"ha",name:"Home Assistant",of:["weather"],what:"The weather on the clock screen"},
   {k:"flighty",name:"Flighty",what:"Your flights and those of friends",say:()=>{const f=st.flighty;if(!f)return["off","Not set up"];const n=f.flights[0];
     if(Date.now()/1000-f.at>3600)return["bad","Mac not answering",`Last news ${new Date(f.at*1000).toLocaleString(undefined,{weekday:"short",hour:"numeric",minute:"2-digit"})}`];
     if(!f.open)return["bad","Closed on the Mac","Open it there: it only gets news while it runs"];
@@ -344,7 +339,6 @@ for(const l of LINKS){
 function drawLinks(){
   let bad=false;
   for(const l of LINKS){
-    if(l.k==="stories")l.row.hidden=st.stories==="off";
     const need=l.need?.(), jobs=(l.of||[]).map(k=>st.health[k]).filter(Boolean), broken=jobs.find(h=>!h.ok), off=jobs.length&&jobs.every(h=>h.off);
     let [how,word,note]=l.say?l.say():need==="refused"?["bad","Key refused"]:need?["off","Not set up"]:off?["off","Not set up","Add it to config.json"]:st.off&&l.of?["off","Resting",`Asked again at ${clock(st.settings.off_to)}`]:!jobs.length?["off","Starting"]:broken?["bad","Not answering",`Trying again by itself (${broken.note})`]:["ok","Connected"];
     l.state.className="state "+how; l.state.textContent=word; l.note.textContent=note||(typeof l.what==="function"?l.what():l.what);
@@ -356,19 +350,21 @@ function drawLinks(){
 
 /* ---- everything the server says ---- */
 function update(s){
+  if(st&&st.page!==s.page)return location.reload();      // there is a newer page than this one
   st=s; const on=s.settings;
   $("stage").classList.toggle("dark",s.off);
   if(s.off)$("what").replaceChildren("The wall is off until ",el("b",{textContent:clock(on.off_to)}));
-  else $("what").replaceChildren(s.kind==="sample"?"Example: ":"Now: ",el("b",{textContent:LABEL[s.scene]||s.scene}),s.held&&s.kind!=="live"?` · then back to ${LABEL[s.held]}`:!s.walls.length?" · the wall isn't connected":s.tv&&on.dim_for_tv?` · dimmed to ${s.light}%, the TV is on`:"");
-  for(const k in {...TURNS,...NEWS}){const p=parts[k],now=s.scene===k&&s.kind!=="sample"&&!s.off;p.note.textContent=s.off&&["overhead","playing"].includes(k)?"Not asked while the wall is off":now?"On the wall now":s.held===k?"Comes back in a moment":p.say();p.note.className=now?"on":"";p.sw.checked=on.show[k];p.row.classList.toggle("off",!on.show[k])}
+  else $("what").replaceChildren(s.kind==="sample"?"Example: ":"Now: ",el("b",{textContent:LABEL[s.scene]||s.scene}),s.held&&s.kind!=="live"?` · then back to ${LABEL[s.held]}`:!s.walls.length?" · the wall isn't connected":"");
+  for(const k in {...TURNS,...NEWS}){const p=parts[k],now=s.scene===k&&s.kind!=="sample"&&!s.off;p.note.textContent=s.off&&["coming","overhead"].includes(k)?"Not asked while the wall is off":now?"On the wall now":s.held===k?"Comes back in a moment":p.say();p.note.className=now?"on":"";p.sw.checked=on.show[k];p.row.classList.toggle("off",!on.show[k])}
   if(!dragging&&!ordering&&[...$("turns").children].map(r=>r.dataset.k).join()!==on.order.join())$("turns").append(...on.order.map(k=>parts[k].row));
-  parts.santa.row.hidden=!s.santa;
   parts.round.textContent=`A full round takes about ${s.round<90?Math.round(s.round/5)*5+" seconds":Math.round(s.round/30)/2+" minutes"} right now.`;
   off.checked=on.off; hours.hidden=!on.off; for(const [i,k] of [[offFrom,"off_from"],[offTo,"off_to"]])if(document.activeElement!==i)i.value=on[k];
   offNote.textContent=!on.off?"For the night, or while nobody is home":on.off_from===on.off_to?"Pick two different times":`Every day from ${clock(on.off_from)} to ${clock(on.off_to)}. News and API calls rest too`;
-  dim.checked=on.dim_for_tv; snow.checked=on.snow; lights.checked=on.lights; lightsRow.hidden=!st.santa; for(const [,k] of SLIDES)parts["r-"+k].set(on[k]); parts["r-dim_to"].box.hidden=!on.dim_for_tv;
+  setFirst(k=>on.first===k); $("firstNote").textContent=FIRST[on.first][1]; $("crowd").textContent=s.live.overhead>s.live.fits?`${many(s.live.overhead,"plane")} pass your filters right now, and ${s.live.fits} fit in a round.`:s.live.overhead?`${many(s.live.overhead,"plane")} pass your filters right now, and all of them fit.`:"No plane passes your filters right now.";
+  if(document.activeElement!==$("favorites"))$("favorites").value=on.favorites.join(", ");
+  setNeat(k=>on.neat.includes(k)); setView(k=>on.view.includes(k)); setKinds(k=>!!on.kinds[k]); for(const [k,i] of flips)i.checked=on[k]; if(document.activeElement!==$("neatMore"))$("neatMore").value=on.neat_more.join(" ");
+  for(const [,k] of SLIDES)parts["r-"+k].set(on[k]);
   $("airportNow").replaceChildren(`${s.airport.city} (${s.airport.code})`,el("span",{textContent:s.airport.name}));
-  $("pickNote").textContent=`When someone lands at ${s.airport.code}, the wall also says when to leave. The drive is ${on.drive} min (Settings).`;
   const all=[...s.flights,...(s.flighty?.flights||[])].sort((a,b)=>a.date<b.date?-1:1);
   $("flightList").replaceChildren(...(all.length?all.map(x=>el("div",{className:"row"},el("div",{className:"t"},`${x.who}, ${x.flight}`,el("span",{textContent:`${x.way}, ${day(x.date)}${x.id?"":" · from Flighty"}`})),x.id?el("button",{className:"btn",textContent:"Remove","aria-label":`Stop following ${x.who}, ${x.flight}`,onclick:()=>send("DELETE","/api/flights/"+x.id).then(update).catch(e=>toast(e.message))}):null)):[el("div",{className:"row"},el("div",{className:"t"},"Nobody yet",el("span",{textContent:"Add a flight below, and the wall shows when it leaves, where it is and when it lands."})))]));
   $("seen").textContent=`${s.seen.ever} planes of ${s.seen.types} kinds have come over so far.`;

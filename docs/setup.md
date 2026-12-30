@@ -16,7 +16,7 @@ chmod 600 data/config.json
 Edit `data/config.json`:
 
 - Set `lat` and `lon` to your home. They stay on your server.
-- **Delete the parts you don't have** (`tautulli`, `sonarr`, `radarr`, `ha`). Planes and the clock need none of them.
+- **Delete `ha`** if you don't have Home Assistant. Planes and the clock don't need it.
 
 The smallest file that works:
 
@@ -46,27 +46,19 @@ Everything else is on the page:
 
 - **Screens:** switch them on and off, drag them into your order, set how long each stays. The play button shows an example on the wall.
 - **Flights:** follow a flight by its number.
-- **Settings:** your airport (the nearest one to begin with), brightness, hours in which the wall is off (your apps and FlightAware aren't asked anything then), how far to look for planes, how long you drive to the airport.
+- **Settings:** your airport (the nearest one to begin with), brightness, hours in which the wall is off (your apps and FlightAware aren't asked anything then), which planes are neat enough to show from far away, which sides you can see, your favorites that make the wall flash, the filters for all other planes, and who gets a turn when not all fit in one round.
 - **Connections:** what is connected, and what isn't answering.
 
 ## Connect your apps
 
 After a change to `config.json`, restart the container: `docker compose restart`.
 
-If your apps run in Docker on the same computer, `http://192.168.x.x:PORT` works. If you gave Sonarr or Radarr a URL base, add it to
-the address, like `http://192.168.1.20:8989/sonarr`.
-
-**Plex** (now playing, somebody pressed play): goes through [Tautulli](https://tautulli.com/). The key is in Tautulli under Settings,
-Web Interface.
-
-**Sonarr and Radarr** (arrivals at home, and the title logos): each key is under Settings, General.
+If your apps run in Docker on the same computer, `http://192.168.x.x:PORT` works.
 
 **Home Assistant** (`ha`): make a long-lived access token on your profile page, under Security. Then name what you have; leave out what you don't:
 
 | Name | What it does |
 | --- | --- |
-| `bell` | a `binary_sensor` that turns on when somebody rings |
-| `tv` | a `media_player`: the wall can dim while it plays |
 | `weather` | a `weather` entity, for the clock screen |
 
 **The airport's timetable:** without a key the airport board knows what the free radar sees: landing, landed, taxiing, departed. Cities, gates,
@@ -99,8 +91,6 @@ over SSH and changes nothing in it.
 5. In Flighty's Dock menu choose Options, **Open at Login**. It probably only gets news while it is open, and the page tells you when it isn't.
 
 This reads another app's private files, so an update of Flighty can break it.
-
-**Stories** is my own library app and isn't available yet. Leave it out and the page doesn't mention it.
 
 ## Updating
 

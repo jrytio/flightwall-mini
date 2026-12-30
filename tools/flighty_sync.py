@@ -47,7 +47,7 @@ def flight(r, me):
     return {"who": me if r["mine"] else r["first"] or (r["full"] or "A friend").split(" ")[0], "flight": f"{r['airline'] or ''}{r['number']}",
             "date": datetime.datetime.fromtimestamp(r["dep0"], ZoneInfo(r["a_zone"] or "UTC")).date().isoformat(), "departs": dep, "lands": arr, "late": round(late),
             "gate": r["gate"], "to_gate": r["to_gate"], "belt": r["belt"], "reg": r["reg"], "status": "cancelled" if r["cancelled"] else "landed" if r["arr2"] else None,
-            "pickup": not r["mine"], "from": {"code": r["a_code"], "city": r["a_city"], "lat": r["a_lat"], "lon": r["a_lon"]}, "to": {"code": r["b_code"], "city": r["b_city"], "lat": r["b_lat"], "lon": r["b_lon"]}}
+            "from": {"code": r["a_code"], "city": r["a_city"], "lat": r["a_lat"], "lon": r["a_lon"]}, "to": {"code": r["b_code"], "city": r["b_city"], "lat": r["b_lat"], "lon": r["b_lon"]}}
 
 
 def main():

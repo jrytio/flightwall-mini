@@ -3,7 +3,7 @@ import os
 import unicodedata
 from functools import lru_cache
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw
 
 W, H = 128, 64
 FONT_DIR = os.environ.get("WALL_FONTS", os.path.join(os.path.dirname(__file__), "..", "fonts"))
@@ -103,21 +103,12 @@ def fit(text, name, room):
     return text.rstrip(" ,.:-") + "..."
 
 
-def wrap(text, name, room, most):
-    """The text on at most so many lines, broken between words; the last one is shortened when it doesn't fit."""
-    lines, words = [], str(text).split()
-    while words and len(lines) < most - 1:
-        n = next((n for n in range(len(words), 0, -1) if width(" ".join(words[:n]), name) <= room), 1)
-        lines.append(fit(" ".join(words[:n]), name, room))
-        words = words[n:]
-    return lines + [fit(" ".join(words), name, room)] if words else lines
-
-
 class Canvas:
     def __init__(self):
         self.img = Image.new("RGB", (W, H))
         self.d = ImageDraw.Draw(self.img)
         self.moving = False   # a scene sets this when it wants to be drawn again right away
+        self.clock = True     # a scene without room for the time in the corner clears this
         self.corner, self.inset = (0, 0, 0), 0      # what is behind the clock in the upper right, and how far it keeps from the edge
 
     def text(self, x, y, text, name=SMALL, color=WHITE, anchor="l", room=None):
@@ -155,11 +146,6 @@ class Canvas:
         if part < 1:
             img = img.crop((0, 0, max(1, int(img.width * part)), img.height))
         self.img.paste(img, (left, up), img.getchannel("A"))
-
-    def bar(self, y, part, color, h=2, x0=0, x1=W):
-        self.d.rectangle((x0, y, x1 - 1, y + h - 1), fill=FAINT)
-        if part > 0:
-            self.d.rectangle((x0, y, x0 + max(1, round((x1 - x0) * min(1, part))) - 1, y + h - 1), fill=color)
 
     def arrow(self, cx, cy, step, color=AMBER, r=4):
         """An arrow in one of eight directions, clockwise from straight up."""
@@ -207,86 +193,6 @@ def plane(color=WHITE):
     return sprite(PLANE_ROWS, color)
 
 
-SLEIGH_ROWS = [
-    "...........RR......",
-    "..........RRRR.....",
-    "..BBBB...WRRRRR....",
-    ".BBBBBB..WWWWWW....",
-    ".BGBBBB...FFFE.....",
-    ".BGGBBBB..WFFF.....",
-    ".BBBBBBB.WWWWW.....",
-    "SBBBBBBBRRWWWRRRW..",
-    "SSBBBBBSRRRRRRRRR..",
-    "SSSSSSSSSSSSSSS..SS",
-    ".SSSSSSSSSSSSSSSSS.",
-    ".GGGGGGGGGGGGGGGG..",
-    "..SSSSSSSSSSSSSS...",
-    "...Y........Y.....Y",
-    ".YYYYYYYYYYYYYYYYY.",
-]
-DEER_ROWS = [
-    ".......A.A.A",
-    ".......AAAA.",
-    ".........DD.",
-    "........DEDD",
-    "W.......DDNN",
-    "DDDDDDDDDDNN",
-    ".DDDDDDDD...",
-    ".DDDDDDDD...",
-]
-LEGS = [[".D.D...D.D..", "D..D...D..D."], ["..DD..DD....", "..D.D.D.D..."]]
-PAINT = {"R": (225, 25, 25), "W": (255, 255, 255), "B": (150, 95, 40), "G": (250, 180, 30), "F": (255, 190, 150), "E": (20, 20, 20), "S": (170, 15, 30), "Y": (230, 170, 40), "A": (215, 175, 120), "D": (185, 115, 55)}
-
-
-def _facing(img, left):
-    return img.transpose(Image.FLIP_LEFT_RIGHT) if left else img
-
-
-@lru_cache(maxsize=2)
-def sleigh(left=False):
-    return _facing(sprite(SLEIGH_ROWS, WHITE, PAINT), left)
-
-
-@lru_cache(maxsize=16)
-def reindeer(step=0, nose=(70, 45, 30), left=False):
-    return _facing(sprite(DEER_ROWS + LEGS[step], WHITE, {**PAINT, "N": nose}), left)
-
-
-FAR_ROWS = [          # Rudolph and the sleigh from far away, for the map
-    ".............RR..",
-    "..A.A.......WRR..",
-    "..DDA.......FFWBB",
-    "NDDDDDD....RWWWBB",
-    "..DDDDDYYYYRRRRRR",
-    "..D...D....RRRRR.",
-    "..........YYYYYYY",
-]
-
-
-@lru_cache(maxsize=8)
-def far_santa(glow=True, left=True):
-    return _facing(sprite(FAR_ROWS, WHITE, {**PAINT, "N": (255, 40, 40) if glow else (120, 10, 10)}), not left)
-
-
-HOUSE_ROWS = [
-    ".....#.....",
-    "....###....",
-    "...#####...",
-    "..#######..",
-    ".#########.",
-    "###########",
-    "..#######..",
-    "..##...##..",
-    "..##...##..",
-    "..##...##..",
-]
-
-
-@lru_cache(maxsize=8)
-def house(color=WHITE):
-    return sprite(HOUSE_ROWS, color)
-
-
 @lru_cache(maxsize=8)
 def big_plane(color=SOFT, heading=45, size=52):
     """For planes without an airline logo; the nose points along `heading`."""
@@ -301,33 +207,6 @@ def big_plane(color=SOFT, heading=45, size=52):
     img = img.rotate(-heading, Image.BICUBIC).resize((size, size), Image.LANCZOS)
     out = Image.new("RGBA", (size, size), color + (0,))
     out.putalpha(img)
-    return on_black(out)
-
-
-@lru_cache(maxsize=4)
-def bell(color=AMBER, size=48):
-    s = size * 8
-    img = Image.new("L", (s, s))
-    d = ImageDraw.Draw(img)
-    u = s / 48
-    d.pieslice((10 * u, 6 * u, 38 * u, 34 * u), 180, 360, fill=255)
-    d.polygon([(10 * u, 19 * u), (38 * u, 19 * u), (40 * u, 34 * u), (44 * u, 38 * u), (4 * u, 38 * u), (8 * u, 34 * u)], fill=255)
-    d.ellipse((21 * u, 2 * u, 27 * u, 9 * u), fill=255)
-    d.pieslice((19 * u, 35 * u, 29 * u, 45 * u), 0, 180, fill=255)
-    out = Image.new("RGBA", (size, size), color + (0,))
-    out.putalpha(img.resize((size, size), Image.LANCZOS))
-    return on_black(out)
-
-
-@lru_cache(maxsize=2)
-def open_book(color=SOFT, w=26, h=20):
-    img = Image.new("L", (w * 8, h * 8))
-    d = ImageDraw.Draw(img)
-    for s in (1, -1):
-        x = lambda v: w * 4 + s * v * 8
-        d.polygon([(x(1), 32), (x(4), 12), (x(12.4), 12), (x(12.4), 132), (x(4), 132), (x(1), 152)], fill=255)
-    out = Image.new("RGBA", (w, h), color + (0,))
-    out.putalpha(img.resize((w, h), Image.LANCZOS))
     return on_black(out)
 
 
@@ -380,14 +259,6 @@ def logo(img, w, h):
     out = rgb.convert("RGBA")
     out.putalpha(a)
     return on_black(out)
-
-
-def cover(img, w, h):
-    """A picture made small, a little crisper than it would be: there are only a few LEDs to tell it with."""
-    img = img.convert("RGB")
-    k = min(w / img.width, h / img.height)
-    img = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.LANCZOS)
-    return img.filter(ImageFilter.UnsharpMask(1, 60, 0)).convert("RGBA")
 
 
 def rgb565(img):
