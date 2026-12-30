@@ -5,7 +5,6 @@ import datetime
 import ipaddress
 import json
 import os
-import random
 import re
 import socket
 import threading
@@ -27,7 +26,7 @@ DATA = os.environ.get("WALL_DATA", "/data")
 FPS = 12
 DEFAULTS = {
     "show": {k: True for k in TURNS + NEWS}, "order": TURNS, "stay": 15,      # seconds each screen stays
-    "radius": 8, "names": {}, "dim_for_tv": True, "dim_to": 15, "brightness": 70, "drive": 15, "curb": 15, "airport": "",
+    "radius": 8, "brightness": 70, "drive": 15, "curb": 15, "airport": "",
     "snow": True,                                                             # between the screens, from December to February
     "lights": True,                                                           # behind Santa's sleigh, or sparkles
     "off": False, "off_from": "23:00", "off_to": "07:00",                     # every day the wall is dark between these
@@ -90,15 +89,11 @@ class Wall:
             return [one("", d), one("globe", {**d, "view": "globe"}, max(stay, 20)), *city] if d else []       # the globe needs a moment for his trip
         if key == "overhead":
             return [one(p["hex"], p) for p in s.planes[:6]]
-        if key == "playing":
-            return [one(p["key"], p) for p in s.sessions]
         if key == "pickup":
             return [one(person(p), p) for p in s.people if p.get("pickup")]
         if key == "tracked":
             soon = lambda p: p.get("part") is not None or p.get("status") or (p.get("departs") or p["sort"]) - now < 2 * 86400
             return [one(person(p), p) for p in s.people if soon(p) and not (p.get("pickup") and self.settings["show"]["pickup"])]
-        if key == "board":
-            return [one(c["id"], c) for c in s.cards]
         if key == "airport":
             out = []
             for side in ("in", "out"):
@@ -142,8 +137,8 @@ class Wall:
         if news:
             scene, d, seconds, _ = self.state.alerts.pop(0)
             id = d.get("hex") or d.get("id") or ""
-            if scene in ("new_plane", "arrived"):
-                self.line.shown("overhead" if scene == "new_plane" else "board", id)
+            if scene == "new_plane":
+                self.line.shown("overhead", id)
             return Screen(scene, id, d, seconds, "news")
         held, self.held = self.held, None
         if held and self.valid(held):
@@ -191,15 +186,6 @@ class Wall:
             return next((x.data for x in self.screens(s.key) if x.id == s.id), s.data)
         return s.data
 
-    async def ready(self, d):
-        """Fetch a title logo just before it is needed."""
-        what = (d.get("logo") or "").split(":")[0]
-        if what in ("tv", "movie", "book"):
-            try:
-                await asyncio.wait_for(self.src.stories.need_cover(d) if what == "book" else self.src.need_title(d["logo"]), 6)
-            except Exception:
-                pass
-
     async def run(self):
         while True:
             t0 = time.monotonic()
@@ -243,7 +229,6 @@ class Wall:
             if on and on.kind == nxt.kind == "live" and nxt.same(on):
                 on.until = now + nxt.seconds      # there is nothing else: it just stays
             else:
-                await self.ready(nxt.data)
                 nxt.came = time.time()
                 nxt.began, nxt.until = nxt.came - nxt.began, nxt.came + nxt.seconds
                 self.before, self.now = self.last, nxt
@@ -296,8 +281,7 @@ class Wall:
     def light(self):
         if self.off():
             return 0
-        dim = self.settings["dim_for_tv"] and self.state.tv
-        return self.settings["dim_to"] if dim else self.settings["brightness"]
+        return self.settings["brightness"]
 
     def flighty(self):
         """What came from the Mac: when, whether the app is open there, and the flights. The file is written again every quarter of an hour."""
@@ -318,11 +302,11 @@ class Wall:
 
     def status(self):
         s = self.now or Screen("blank")
-        return {"scene": s.key, "kind": s.kind, "held": self.held and self.held.key, "round": self.round(), "light": self.light(), "off": self.off(), "tv": self.state.tv, "health": self.state.health, "settings": self.settings,
-                "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "stories": self.src.stories.asks, "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
+        return {"scene": s.key, "kind": s.kind, "held": self.held and self.held.key, "round": self.round(), "light": self.light(), "off": self.off(), "health": self.state.health, "settings": self.settings,
+                "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
                 "santa": self.where_santa(), "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
                 "walls": [{k: l[k] for k in ("version", "signal", "since", "free", "low")} for l in self.links.values()],
-                "live": {"overhead": len(self.state.planes), "playing": len(self.state.sessions), "board": [sum(c["rank"] == k for c in self.state.cards) for k in (0, 1, 2)], "tracked": len(self.state.people)},
+                "live": {"overhead": len(self.state.planes), "tracked": len(self.state.people)},
                 "seen": self.src.store.counts(), "people": [{k: p.get(k) for k in ("who", "number", "part", "lands", "status", "day")} for p in self.state.people]}
 
     async def tell(self):
@@ -485,8 +469,7 @@ async def ws(request):
 @routes.post("/api/show/{name}")
 async def show(request):
     name = request.match_info["name"]
-    lib = [x for x in wall.src.library if x["logo"].startswith("tv:")]   # the samples are episodes
-    shots = samples.make(name, random.sample(lib, min(3, len(lib))) if lib else (), wall.src.stories.shelf[:3], wall.src.airport.here["code"])
+    shots = samples.make(name, wall.src.airport.here["code"])
     if not shots:
         raise web.HTTPNotFound()
     for _, d in shots:
@@ -509,7 +492,7 @@ async def settings(request):
     for k, v in (b.get("show") or {}).items():
         if k in DEFAULTS["show"]:
             s["show"][k] = bool(v)
-    for k, low, high in (("radius", 2, 40), ("dim_to", 0, 100), ("brightness", 5, 100), ("stay", 5, 60), ("drive", 0, 180), ("curb", 0, 90)):
+    for k, low, high in (("radius", 2, 40), ("brightness", 5, 100), ("stay", 5, 60), ("drive", 0, 180), ("curb", 0, 90)):
         if k in b:
             s[k] = max(low, min(high, int(b[k])))
     if "order" in b:
@@ -519,7 +502,7 @@ async def settings(request):
     for k in ("off_from", "off_to"):
         if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(b.get(k))):
             s[k] = b[k]
-    for k in ("dim_for_tv", "snow", "lights"):
+    for k in ("snow", "lights"):
         if k in b:
             s[k] = bool(b[k])
     if "airport" in b:
@@ -528,23 +511,10 @@ async def settings(request):
             return web.json_response({"error": "No airport with that code. Use the three letters, like BOS or LHR."}, status=400)
         s["airport"] = a["code"]
         wall.state.airport = {}
-    if isinstance(b.get("names"), dict):
-        s["names"] = {str(k)[:60]: str(v).strip()[:24] for k, v in list(b["names"].items())[:40] if str(v).strip()}
     wall.save(wall.path, s)
     wall.settled()
     if "airport" in b:
         await wall.src.again("radar", "timetable")
-    await wall.tell()
-    return web.json_response(wall.status())
-
-
-@routes.post("/api/stories")
-async def stories(request):
-    """The key for Stories. It goes in here and never comes out again."""
-    wrong = await wall.src.stories.connect((await request.json()).get("key"))
-    if wrong:
-        return web.json_response({"error": wrong}, status=400)
-    await wall.src.again("stories", "books")
     await wall.tell()
     return web.json_response(wall.status())
 
@@ -556,23 +526,13 @@ async def airports(request):
 
 @routes.post("/api/aeroapi")
 async def aeroapi(request):
-    """The key for the airport's timetable, the same way."""
+    """The key for the airport's timetable. It goes in here and never comes out again."""
     wrong = await wall.src.airport.connect((await request.json()).get("key"))
     if wrong:
         return web.json_response({"error": wrong}, status=400)
     await wall.src.again("timetable")
     await wall.tell()
     return web.json_response(wall.status())
-
-
-@routes.get("/api/people")
-async def people(request):
-    """Plex users, to give them the names the wall should use."""
-    t = wall.cfg.get("tautulli")
-    if not t:
-        return web.json_response([])
-    d = (await wall.src.get(t["url"] + "/api/v2", params={"apikey": t["key"], "cmd": "get_users"}))["response"]["data"]
-    return web.json_response([{"user": u["username"], "name": wall.settings["names"].get(u["username"], ""), "plex": u.get("friendly_name")} for u in d if u.get("is_active") and u.get("username") not in ("Local", None)])
 
 
 @routes.post("/api/flights")

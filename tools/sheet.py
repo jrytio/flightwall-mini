@@ -1,6 +1,5 @@
 """Draws the sample screens onto one picture, as LEDs, to look them over (and for the README).
    docker run --rm --user 0 -v "$PWD":/srv -v /your/data:/data flightwall python -m tools.sheet out.png /data [scene ...]"""
-import json
 import os
 import sys
 
@@ -13,10 +12,9 @@ from tools.leds import leds
 
 out, data, names = sys.argv[1], sys.argv[2], sys.argv[3:] or samples.NAMES
 logos = Logos(os.path.join(data, "logos"))
-titles = json.load(open(os.path.join(data, "sample-titles.json"))) if os.path.exists(os.path.join(data, "sample-titles.json")) else []
 shots = []
 for n in names:
-    for scene, d in samples.make(n, titles):
+    for scene, d in samples.make(n):
         c = Canvas()
         scenes.draw(scene, c, 3.0, d, logos)
         shots.append(c.img)

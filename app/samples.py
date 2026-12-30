@@ -9,20 +9,9 @@ BOS = {"code": "BOS", "city": "Boston", "lat": 42.36, "lon": -71.01}
 CDG = {"code": "CDG", "city": "Paris", "lat": 49.01, "lon": 2.55}
 DCA = {"code": "DCA", "city": "Washington", "lat": 38.85, "lon": -77.04}
 
-
-BOOKS = [("Project Hail Mary", "Andy Weir", "Chapter 12"), ("The Fellowship of the Ring", "J.R.R. Tolkien", "A Long-expected Party"), ("Frankenstein", "Mary Shelley", "Letter 1")]
-
-
-def book(books, i):
-    """A book somebody has on: one from the library when we know some."""
-    title, author, chapter = BOOKS[i]
-    return {"key": "sample", "book": True, "who": "Robin", "title": title, "author": author, "logo": None, "chapter": chapter, "left": 15300, "part": 0.42, **(books[i % len(books)] if books else {})}
-
-
-def make(name, titles=(), books=(), code="BOS"):
-    """A list of (scene, data) for one button. `titles` are real title logos from the library, `books` real books."""
+def make(name, code="BOS"):
+    """A list of (scene, data) for one button."""
     now = time.time()
-    show = titles[0] if titles else {"title": "Severance", "logo": None}
     up = {"track": 225, "bearing": 315, "miles": 3.2, "alt": 36000, "speed": 540, "climb": 0}
     if name == "overhead":
         return [("overhead", {**up, "airline": "British Airways", "logo": "airline:BAW", "number": "BA117", "type_name": "Boeing 777-200", "from": LHR, "to": JFK}),
@@ -40,17 +29,6 @@ def make(name, titles=(), books=(), code="BOS"):
                 ("tracked", {"who": "Mom & Dad", "logo": "airline:JBU", "number": "B6419", "type_name": "Airbus A220", "from": BOS, "to": DCA, "departs": now + 11400, "gate": "C21", "now": now})]
     if name == "pickup":
         return [("pickup", {"who": "Sarah", "number": "AA5482", "from": DCA, "to": BOS, "lands": now + 1860, "leave_at": now + 1000, "part": 0.71, "to_gate": "7", "belt": "2", "now": now})]
-    if name == "started":
-        return [("started", {"who": "Robin", "title": show["title"], "logo": show.get("logo"), "season": 2, "episode": 4, "name": "Sample episode", "player": "Apple TV"}), ("started", book(books, 0))]
-    if name == "playing":
-        return [("playing", {"who": "Robin", "title": s["title"], "logo": s.get("logo"), "season": 2, "episode": 4, "name": "A sample episode with a long name", "player": "Living Room", "left": 1560 + 300 * i, "part": 0.46, "now": now}) for i, s in enumerate(titles[:1] or [show])] + [("playing", book(books, 1)), ("playing", {**book(books, 2), "reading": True, "left": None, "chapter": None})]
-    if name in ("board", "arrived"):
-        tv = lambda i, **k: {"now": now, "title": titles[i % len(titles)]["title"] if titles else ("Severance", "The Diplomat", "St. Denis Medical")[i], "logo": titles[i % len(titles)].get("logo") if titles else None, **k}
-        shelf = lambda i, **k: {"now": now, "book": True, "title": BOOKS[i][0], "author": BOOKS[i][1], "logo": None, **(books[i % len(books)] if books else {}), **k}
-        came = tv(0, status="ARRIVED", at=now - 300, line="S2 E4 · Sample episode")
-        if name == "arrived":
-            return [("arrived", came)]
-        return [("board", came), ("board", shelf(0, status="IN FLIGHT", at=now + 900, pct=63, line="Audiobook")), ("board", tv(1, status="ON TIME", at=now + 86400, line="S4 E2 · Another sample")), ("board", shelf(1, status="ARRIVED", at=now - 20 * 3600, line="Ebook"))]
     if name == "airport":
         row = lambda title, flight, when, status, **k: {"title": title, "flight": flight, "when": when, "status": status, **k}
         return [("airport", {"now": now, "side": "in", "code": code, "rows": [row("Philadelphia", "AA5918", "12:31P", "LANDED"), row("New York", "DL5399", "1:11P", "LANDED"), row("Baltimore", "WN3597", "2:04P", "LANDED"),
@@ -71,4 +49,4 @@ def make(name, titles=(), books=(), code="BOS"):
     return []
 
 
-NAMES = ["overhead", "new_plane", "friend_overhead", "tracked", "pickup", "started", "playing", "board", "arrived", "airport", "rare", "doorbell", "santa", "home", "setup"]
+NAMES = ["overhead", "new_plane", "friend_overhead", "tracked", "pickup", "airport", "rare", "doorbell", "santa", "home", "setup"]

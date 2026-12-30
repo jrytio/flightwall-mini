@@ -7,7 +7,7 @@ import time
 import segno
 
 from .cities import LAMP, own_house, picture as city_picture
-from .draw import AMBER, BIG, DIM, FAINT, GOLD, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, W, WHITE, bell, big_plane, far_santa, fit, house, open_book, plane, reindeer, sleigh, width, wrap
+from .draw import AMBER, BIG, DIM, FAINT, GOLD, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, W, WHITE, bell, big_plane, far_santa, fit, plane, reindeer, sleigh, width
 from .globe import R, globe, spot
 from .moves import move
 from .santa import HOME
@@ -245,119 +245,7 @@ def pickup(c, t, d, logos):
     c.picture(plane(WHITE), int(7 + (W - 22) * part), 53)
 
 
-# ---- what's playing ----------------------------------------------------------------------------
-
-def _episode(d):
-    if d.get("season") is not None and d.get("episode") is not None:
-        return f"S{d['season']} E{d['episode']}"
-    return str(d["year"]) if d.get("year") else ""
-
-
-def _title(c, d, logos, y, h, t, part=1.0):
-    """The show's own logo, or its name in the largest letters that fit, on two lines if need be."""
-    img = logos.fit(d["logo"], W - 6, h) if d.get("logo") else None
-    if img:
-        c.picture(img, 0, y, W, h, part=part)
-        return
-    words = d["title"].split()
-    size = _big(d["title"], W - 6, HUGE if h > 30 else LARGE, LARGE, BIG, MEDIUM)
-    if width(d["title"], size) <= W - 6:
-        c.text(W // 2, y + h // 2 + {HUGE: 12, LARGE: 9, BIG: 7}.get(size, 6), d["title"], size, WHITE, "c")
-    else:
-        cuts = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
-        two = min(cuts, key=lambda s: max(width(s[0], MEDIUM), width(s[1], MEDIUM)), default=None)
-        if two and h >= 28 and max(width(s, MEDIUM) for s in two) <= W - 4:
-            c.text(W // 2, y + h // 2 - 2, two[0], MEDIUM, WHITE, "c")
-            c.text(W // 2, y + h // 2 + 13, two[1], MEDIUM, WHITE, "c")
-        else:
-            c.scroll(3, y + h // 2 + 6, W - 6, d["title"], MEDIUM, WHITE, t)
-    if part < 1:
-        c.d.rectangle((int(W * part), y, W, y + h), fill=(0, 0, 0))
-
-
-def _cover(c, d, logos, x, y, h):
-    """The book's cover (audiobooks have square ones), or an open book. Gives back how wide it is."""
-    img = logos.cover(d["logo"], h, h) if d.get("logo") else None
-    if img:
-        c.picture(img, x, y, img.width, h)
-        return img.width
-    c.picture(open_book(), x, y, 28, h)
-    return 28
-
-
-def _book_title(c, x, y, title, most, *sizes):
-    """The title on a few lines, in the largest letters it fits in. Gives back where the next line goes."""
-    short = title.split(": ")[0]
-    room = W - x
-    for size in sizes:
-        lines = wrap(short, size, room, most)
-        if " ".join(lines) == " ".join(short.split()):
-            break
-    step = {MEDIUM: 14, SEMI: 13}.get(size, 10)
-    for i, line in enumerate(lines):
-        c.text(x, y + step * i, line, size, WHITE)
-    return y + step * len(lines)
-
-
-def started(c, t, d, logos):
-    """Someone pressed play: the title takes over the wall for a moment."""
-    c.moving = t < 1.1
-    c.d.polygon([(2, 2), (2, 10), (8, 6)], fill=GOLD)
-    line = f"{d['who']} pressed play"
-    size = _big(line, TOP - 13, SMALL, SMALL_LIGHT)
-    fits = width(line, size) <= TOP - 13
-    c.text(13, 9, line if fits else d["who"], size if fits else SMALL, GOLD, room=TOP - 13)
-    if d.get("book"):
-        x = _cover(c, d, logos, 1, 15 + round(49 * (1 - ease(t / 0.8))), 48) + 5
-        y = _book_title(c, x, 25, d["title"], 3, SEMI, SMALL)
-        c.scroll(x, min(62, y), W - x, d.get("author") or "", SMALL_LIGHT, SOFT, t)
-        return
-    _title(c, d, logos, 14, 35, t, ease(t / 0.9))
-    line = " · ".join(s for s in (_episode(d), d.get("name")) if s)
-    if width(line, SMALL_LIGHT) <= W - 4:
-        c.text(W // 2, 61, line, SMALL_LIGHT, SOFT, "c")
-    else:
-        c.scroll(2, 61, W - 4, line, SMALL_LIGHT, SOFT, t)
-
-
-def _book_on(c, t, d, logos):
-    tall = 40 if d.get("chapter") else 50
-    x = _cover(c, d, logos, 0, 0, tall) + 4
-    c.text(x, 9, d["who"], SMALL, GOLD, room=TOP - x)
-    y = _book_title(c, x, 20, d["title"], 2 if tall < 50 else 3, SMALL)
-    if y <= tall:
-        c.scroll(x, y, W - x, d.get("author") or "", SMALL_LIGHT, SOFT, t)
-    part = d.get("part") or 0
-    if d.get("chapter"):
-        c.scroll(1, 50, W - 2, d["chapter"], SMALL_LIGHT, SOFT, t)
-    if d.get("paused"):
-        c.d.rectangle((2, 52, 4, 59), fill=AMBER)
-        c.d.rectangle((7, 52, 9, 59), fill=AMBER)
-        c.text(14, 60, "paused", SMALL, AMBER)
-    else:
-        c.text(1, 60, "reading" if d.get("reading") else f"{span(d['left'])} left" if d.get("left") is not None else "listening", SMALL, WHITE)
-    c.text(W - 1, 60, f"{int(part * 100)}%", SMALL, SKY, "r")
-    c.bar(H - 2, part, GOLD, 2)
-
-
-def playing(c, t, d, logos):
-    """The quiet version, for while it plays."""
-    if d.get("book"):
-        return _book_on(c, t, d, logos)
-    c.text(2, 9, d["who"], SMALL, GOLD, room=TOP - 2)
-    _title(c, d, logos, 12, 26, t)
-    c.scroll(2, 48, W - 4, " · ".join(x for x in (_episode(d), d.get("name") or d.get("player")) if x), SMALL_LIGHT, SOFT, t)
-    if d.get("paused"):
-        c.d.rectangle((2, 51, 4, 58), fill=AMBER)
-        c.d.rectangle((7, 51, 9, 58), fill=AMBER)
-        c.text(14, 59, "paused", SMALL, AMBER)
-    elif d.get("left") is not None:
-        c.text(2, 59, f"{span(d['left'])} left", SMALL, WHITE)
-        c.text(W - 2, 59, clock((d.get("now") or time.time()) + d["left"]), SMALL_LIGHT, DIM, "r")
-    c.bar(H - 2, d.get("part") or 0, GOLD, 2)
-
-
-# ---- arrivals, at the airport and at home ---------------------------------------------------------------------
+# ---- the airport ---------------------------------------------------------------------------------
 
 STATUS = {"LANDING": SKY, "ON TIME": WHITE, "DELAYED": RED, "IN FLIGHT": SKY,
           "LANDED": GREEN, "DEPARTED": GREEN, "TAXIING": AMBER, "LEAVING": AMBER, "CANCELLED": RED}
@@ -387,71 +275,6 @@ def _rows(c, t, rows, pages, every):
             title = (whole if len(whole) >= 8 else title[:room]).rstrip(" :-,&/")
         c.text(1, y, _flap(title, t, i), MONO, WHITE)
         c.text(W - 1, y, _flap((right or "")[:9], since, i), MONO, color, "r")
-
-
-def _day(at, now):
-    """("Tonight", "9:00 PM"), ("Friday", "9:00 PM"), ("Jan 9", "")"""
-    day, days = time.localtime(at), round((time.mktime(time.localtime(at)[:3] + (12, 0, 0, 0, 0, -1)) - time.mktime(time.localtime(now)[:3] + (12, 0, 0, 0, 0, -1))) / 86400)
-    hour = clock(at) if day.tm_hour or day.tm_min else ""       # midnight: only the day is known
-    if days == 0:
-        return "Tonight" if day.tm_hour >= 17 else "Today", hour
-    if days in (1, -1):
-        return "Tomorrow" if days > 0 else "Yesterday", hour
-    return (time.strftime("%A", day), hour) if -7 < days < 7 else (time.strftime("%b %-d", day), "")
-
-
-def _arrival(d, now):
-    """What to say about it: the headline and its colour."""
-    day, hour = _day(d["at"], now)
-    today = day in ("Today", "Tonight")
-    if d["status"] == "ARRIVED":
-        return ("Just in" if now - d["at"] < 3 * 3600 else f"New {'today' if today else day if day[-1].isdigit() else day.lower()}"), GREEN
-    if d["status"] == "ON TIME":
-        hour = hour.replace(":00", "")
-        if hour and not today and (day != "Tomorrow" or ":" in hour):
-            day = time.strftime("%a", time.localtime(d["at"]))      # the whole word leaves no room for the hour
-        return f"{day} {hour}".strip(), AMBER
-    if d["status"] == "DELAYED":
-        return f"Due {hour if today and hour else day if day[-1].isdigit() else day.lower()}", RED
-    word, color = {"IN FLIGHT": ("On its way", SKY), "LANDING": ("Almost here", GREEN), "HOLDING": ("Stuck", RED), "STANDBY": ("Asked for", AMBER)}.get(d["status"], ("Starting", SKY))
-    return word + (f" {d['pct']}%" if d.get("pct") is not None and d["status"] in ("IN FLIGHT", "HOLDING") else ""), color
-
-
-def board(c, t, d, logos):
-    """Arrivals at home, one thing at a time: a show, movie or book that came, is on its way, or comes next."""
-    word, color = _arrival(d, d.get("now") or time.time())
-    c.picture(house(color), 1, 0)
-    c.text(14, 9, word, _big(word, TOP - 14, SMALL, SMALL_LIGHT), color, room=TOP - 14)
-    moving = d["status"] in ("IN FLIGHT", "LANDING", "HOLDING") and d.get("pct") is not None
-    line = d.get("line") or ""
-    if d.get("book"):
-        x = _cover(c, d, logos, 0, 14, 38 if moving else 50) + 5
-        y = _book_title(c, x, 24, d["title"], 2 if moving else 3, *(() if moving else (SEMI,)), SMALL)
-        if d.get("author"):
-            c.scroll(x, y, W - x, d["author"], SMALL_LIGHT, SOFT, t)
-            y += 10
-        if y <= (52 if moving else 63):
-            c.scroll(x, max(y, 0 if moving else 62), W - x, line, SMALL_LIGHT, SOFT if moving else color, t)
-    else:
-        _title(c, d, logos, 14, 25 if moving else 34, t)
-        base = 50 if moving else 60
-        if width(line, SMALL_LIGHT) <= W - 4:
-            c.text(W // 2, base, line, SMALL_LIGHT, SOFT, "c")
-        else:
-            c.scroll(2, base, W - 4, line, SMALL_LIGHT, SOFT, t)
-    if moving:
-        part = max(0, min(1, (d["pct"] if d["status"] != "LANDING" else 100) / 100)) * ease(t / 1.2)
-        c.moving = t < 1.4
-        c.bar(59, part, color, 2)
-        c.picture(plane(WHITE), int((W - 13) * part), 54)
-
-
-def arrived(c, t, d, logos):
-    """The same, the moment it comes in: the house blinks."""
-    board(c, t, d, logos)
-    if t < 3 and not blink(t, 0.6):
-        c.d.rectangle((0, 0, 12, 11), fill=(0, 0, 0))
-    c.moving = c.moving or t < 3.2
 
 
 def airport(c, t, d, logos):
@@ -850,7 +673,7 @@ def setup(c, t, d, logos):
         c.text(68, y, line, name, color, room=60)
 
 
-ALL = {f.__name__: f for f in (overhead, new_plane, friend_overhead, rare, tracked, pickup, started, playing, board, arrived, airport, doorbell, santa, home, setup)}
+ALL = {f.__name__: f for f in (overhead, new_plane, friend_overhead, rare, tracked, pickup, airport, doorbell, santa, home, setup)}
 
 
 def draw(name, c, t, d, logos):

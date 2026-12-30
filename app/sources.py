@@ -12,11 +12,9 @@ import aiohttp
 
 from . import planes
 from .airport import Airport
-from .cards import cards
 from .geo import bearing, flown, miles, on_the_way
 from .logos import AIRLINES
-from .stories import Stories
-from .times import is_off, parse
+from .times import is_off
 
 ADSB = "https://opendata.adsb.fi/api"   # one request a second, personal use, wants to be named (the page does). adsb.lol allows only 500 a day
 ROUTES = "https://api.adsbdb.com/v0"
@@ -26,30 +24,17 @@ LEGS = "https://vrs-standing-data.adsb.lol/routes"
 class State:
     def __init__(self):
         self.planes = []        # overhead, nearest first
-        self.on = {}            # what is playing: app -> list
-        self.rows = {}          # arrivals at home: app -> list
         self.people = []        # followed flights
         self.airport = {}       # its board: "in" and "out"
         self.weather = {}
-        self.tv = False         # the living room TV is playing
         self.health = {}        # source -> {ok, at, note}
         self.alerts = []        # news: (scene, data, seconds, at), newest last
-        self.titles = {}        # ("tv", tvdb id) / ("movie", tmdb id) / ("name", title) -> logo key
 
     def alert(self, scene, data, seconds=10):
-        """News, to be shown right away. The door comes first; of planes and new arrivals one at a time is enough."""
-        if scene in ("new_plane", "arrived") and any(a[0] == scene for a in self.alerts):
+        """News, to be shown right away. The door comes first; of planes one at a time is enough."""
+        if scene == "new_plane" and any(a[0] == scene for a in self.alerts):
             return
         self.alerts.insert(0 if scene == "doorbell" else len(self.alerts), (scene, data, seconds, time.time()))
-
-    @property
-    def sessions(self):
-        return [s for app in ("plex", "stories") for s in self.on.get(app, [])]
-
-    @property
-    def cards(self):
-        """Arrivals at home."""
-        return cards([r for app in self.rows.values() for r in app])
 
 
 class Store:
@@ -98,14 +83,10 @@ def airport(a):
 class Sources:
     def __init__(self, cfg, settings, state, store, logos, data):
         self.cfg, self.settings, self.state, self.store, self.logos, self.data = cfg, settings, state, store, logos, data
-        self.playing = None      # session keys at the last look; None = first look, nothing is news yet
-        self.rang = None
+        self.rang = None         # whether the bell rang at the last look; None = first look, nothing is news yet
         self.told = {}           # what we already made an alert for
         self.over = None         # planes over the house at the last look
-        self.here = {}           # app -> what had arrived at the last look
-        self.library = []
         self.radar_line, self.radar_last = asyncio.Lock(), 0
-        self.stories = Stories(self)
         self.airport = Airport(self)
         state.weather = self.read("weather.json", {})
 
@@ -118,8 +99,7 @@ class Sources:
 
     async def start(self):
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers={"User-Agent": "led-wall/1.0"})
-        self.jobs = [("planes", self.sky, 12), ("plex", self.plex, 5), ("titles", self.title_logos, 3600), ("board", self.arrivals, 60),
-                ("home", self.house, 3), ("weather", self.sky_report, 300), ("people", self.people, 45), ("stories", self.stories.playing, 8), ("books", self.stories.arrivals, 60),
+        self.jobs = [("planes", self.sky, 12), ("home", self.house, 3), ("weather", self.sky_report, 300), ("people", self.people, 45),
                      ("radar", self.airport.radar, 15), ("timetable", self.airport.timetable, 60)]
         return [asyncio.create_task(self.keep_doing(*j)) for j in self.jobs]
 
@@ -131,8 +111,7 @@ class Sources:
 
     def off(self, name):
         """The app this job asks isn't in config.json."""
-        need = {"plex": ("tautulli",), "titles": ("sonarr", "radarr"), "board": ("sonarr", "radarr"), "home": ("ha",), "weather": ("ha",)}.get(name)
-        return bool(need) and not any(self.cfg.get(k) for k in need)
+        return name in ("home", "weather") and not self.cfg.get("ha")
 
     async def do(self, name, job):
         """Whether it went well."""
@@ -159,18 +138,15 @@ class Sources:
                 failed = 0
             else:
                 failed += 1
-                if failed > 2:
-                    self.state.on.pop(name, None)
-                    if name == "planes":
-                        self.state.planes = []      # old positions are worse than none
+                if failed > 2 and name == "planes":
+                    self.state.planes = []      # old positions are worse than none
             await asyncio.sleep(self.pause(every, failed))
 
     def rest(self):
         """The wall is off: nobody is asked anything. Afterwards it is like after a start: what is old by then is gone, and
         what is there already isn't news."""
         self.state.planes = []
-        self.state.on.clear()
-        self.over = self.playing = self.rang = self.stories.before = None
+        self.over = self.rang = None
         self.airport.craft = {}
 
     @staticmethod
@@ -407,126 +383,6 @@ class Sources:
                 item["lands"] = now + (left * 1.04 / max(speed, 250) * 3600) + 420
             return
 
-    # ---- Plex ----
-
-    async def plex(self):
-        t = self.cfg["tautulli"]
-        d = (await self.get(t["url"] + "/api/v2", params={"apikey": t["key"], "cmd": "get_activity"}))["response"]["data"]
-        out, names = [], self.settings["names"]
-        for s in d.get("sessions") or []:
-            show = s.get("media_type") == "episode"
-            if s.get("media_type") not in ("episode", "movie"):
-                continue
-            num = lambda k: int(s[k]) if str(s.get(k) or "").isdigit() else None
-            total, at = num("duration") or 0, num("view_offset") or 0
-            title = s.get("grandparent_title") if show else s.get("title")
-            out.append({"key": str(s.get("session_key")), "item": s.get("rating_key"), "who": names.get(s.get("user")) or s.get("friendly_name") or "Someone", "title": title or "",
-                        "name": s.get("title") if show else None, "season": num("parent_media_index") if show else None, "episode": num("media_index") if show else None,
-                        "year": None if show else num("year"), "player": s.get("player"), "paused": s.get("state") == "paused", "left": max(0, total - at) / 1000 if total else None,
-                        "part": at / total if total else 0, "logo": self.title_logo(s, show, title)})
-        keys = {(s["key"], s["item"]) for s in out}
-        if self.playing is not None and self.settings["show"]["started"]:
-            for s in out:
-                if (s["key"], s["item"]) not in self.playing and not s["paused"]:
-                    self.state.alert("started", s, 9)
-        self.playing = keys
-        self.state.on["plex"] = out
-        return f"{len(out)} playing" if out else "nothing playing"
-
-    def title_logo(self, s, show, title):
-        ids = s.get("grandparent_guids" if show else "guids") or []
-        for g in ids if isinstance(ids, list) else []:
-            kind, _, num = str(g).partition("://")
-            key = self.state.titles.get(("tv" if show else "movie", num) if kind == ("tvdb" if show else "tmdb") else None)
-            if key:
-                return key
-        return self.state.titles.get(("tvname" if show else "moviename", plain(title)))
-
-    async def title_logos(self):
-        """Which shows and movies have a title logo; the pictures come when they are needed."""
-        titles, library = {}, []
-        for app, what, idname in (("sonarr", "tv", "tvdbId"), ("radarr", "movie", "tmdbId")):
-            c = self.cfg.get(app)
-            if not c:
-                continue
-            lib = await self.get(f"{c['url']}/api/v3/{'series' if what == 'tv' else 'movie'}", headers={"X-Api-Key": c["key"]})
-            for x in lib:
-                if any(i["coverType"] == "clearlogo" for i in x.get("images", [])):
-                    key = f"{what}:{x['id']}"
-                    titles[(what, str(x.get(idname)))] = titles[(what + "name", plain(x["title"]))] = key
-                    library.append({"title": x["title"], "logo": key})
-        self.state.titles, self.library = titles, library
-        return f"{len(library)} title logos"
-
-    async def need_title(self, key):
-        what, num = key.split(":")
-        c = self.cfg["sonarr" if what == "tv" else "radarr"]
-        return await self.logo(key, f"{c['url']}/api/v3/mediacover/{num}/clearlogo.png", headers={"X-Api-Key": c["key"]})
-
-    # ---- arrivals ----
-
-    async def arrivals(self):
-        now = datetime.datetime.now().astimezone()
-        rows, logos = [], set(self.state.titles.values())
-        for app in ("sonarr", "radarr"):
-            c, tv = self.cfg.get(app), app == "sonarr"
-            if not c:
-                continue
-            ask = lambda path, **q: self.get(f"{c['url']}/api/v3/{path}", params=q, headers={"X-Api-Key": c["key"]})
-            more = {"includeSeries": "true", "includeEpisode": "true"} if tv else {"includeMovie": "true"}
-
-            def row(r, at, status, rank, **kw):
-                ep, x = r.get("episode") or r, (r.get("series") if tv else r.get("movie")) or r
-                logo = f"{'tv' if tv else 'movie'}:{x.get('id')}"
-                kind = {"season": ep.get("seasonNumber", 0), "episode": ep.get("episodeNumber", 0), "name": ep.get("title")} if tv else {"what": " · ".join(s for s in ("Movie", str(x.get("year") or "")) if s)}
-                return {"title": x.get("title") or r.get("title") or "", **kind, "logo": logo if logo in logos else None, "status": status, "rank": rank, "at": at.timestamp(),
-                        "id": r.get("episodeId") or r.get("movieId") or r.get("id"), "app": app, **kw}
-
-            coming = set()
-            for r in (await ask("queue", pageSize="30", **more)).get("records", []):
-                size, left = r.get("size") or 0, r.get("sizeleft") or 0
-                pct, step = round(100 * (1 - left / size)) if size else 0, r.get("trackedDownloadState") or ""
-                eta = parse(r.get("estimatedCompletionTime")) or now
-                bad = r.get("trackedDownloadStatus") in ("warning", "error") or r.get("status") in ("warning", "failed")
-                status = "HOLDING" if bad else "LANDING" if step.startswith("import") or pct >= 100 else "IN FLIGHT" if pct else "BOARDING"
-                rows.append(row(r, eta, status, 0, pct=pct))
-                coming.add(rows[-1]["id"])
-            hist = await ask("history", pageSize="12", sortKey="date", sortDirection="descending", eventType="3", **more)
-            for r in hist.get("records", []):
-                at = parse(r.get("date"))
-                if at and (now - at).total_seconds() < 36 * 3600:
-                    rows.append(row(r, at.astimezone(now.tzinfo), "ARRIVED", 1))
-                    coming.add(rows[-1]["id"])
-            day = now.date()
-            cal = await ask("calendar", start=str(day - datetime.timedelta(days=1)), end=str(day + datetime.timedelta(days=5 if tv else 21)), **({"includeSeries": "true"} if tv else {}))
-            for r in cal:
-                # a movie comes out on a day, not at an hour: midnight here
-                day_out = "" if tv else str(r.get("digitalRelease") or r.get("physicalRelease") or "")[:10]
-                at = parse(r.get("airDateUtc")) if tv else day_out and parse(day_out).astimezone()
-                if not at or r["id"] in coming or r.get("hasFile") or not r.get("monitored", True):
-                    continue
-                at, gone = at.astimezone(now.tzinfo), (now - at).total_seconds()
-                if gone < 86400 * 2 and (at - now).days <= (5 if tv else 21):
-                    rows.append(row(r, at, "DELAYED" if gone > (4 if tv else 30) * 3600 else "ON TIME", 2))
-        one = {}
-        for r in sorted(rows, key=lambda r: (r["rank"], -r["at"] if r["rank"] == 1 else r["at"])):
-            one.setdefault((r["app"], r["title"], r.get("season"), r.get("episode"), r["status"]), r)
-        rows = self.state.rows["plex"] = list(one.values())
-        self.arrived("plex")
-        moving, came, nxt = ([r for r in rows if r["rank"] == k] for k in (0, 1, 2))
-        return f"{len(moving)} on the way, {len(came)} just in, {len(nxt)} coming up"
-
-    def arrived(self, source):
-        """Something new in the house is news. Ten books at once are news only once."""
-        rows, before = self.state.rows[source], self.here.get(source)
-        self.here[source] = {(r["app"], r["id"]) for r in rows if r["rank"] == 1} | (before or set())
-        new = {(r["app"], r["id"]) for r in rows if r["rank"] == 1 and time.time() - r["at"] < 2 * 3600} - (before or set())
-        if before is None or not new or not self.settings["show"]["arrived"]:
-            return
-        card = next((c for c in self.state.cards if c["rank"] == 1 and any((c["app"], i) in new for i in c["ids"])), None)
-        if card and self.once("arrived", 0.1):
-            self.state.alert("arrived", card, max(8, min(20, self.settings["stay"])))
-
     # ---- the house ----
 
     async def ha(self, entity):
@@ -534,13 +390,12 @@ class Sources:
         return await self.get(f"{h['url']}/api/states/{entity}", headers={"Authorization": "Bearer " + h["token"]})
 
     async def house(self):
-        bell, screen = self.cfg["ha"].get("bell"), self.cfg["ha"].get("tv")
+        bell = self.cfg["ha"].get("bell")
         ringing = bool(bell) and (await self.ha(bell))["state"] == "on"
         if ringing and self.rang is False and self.settings["show"]["doorbell"]:
             self.state.alert("doorbell", {}, 12)
         self.rang = ringing
-        self.state.tv = bool(screen) and (await self.ha(screen))["state"] == "playing"
-        return "TV is playing" if self.state.tv else "TV is quiet"
+        return "somebody rings" if ringing else "nobody rings"
 
     async def sky_report(self):
         if not self.cfg["ha"].get("weather"):
@@ -553,7 +408,3 @@ class Sources:
         with open(os.path.join(self.data, "weather.json"), "w") as f:
             json.dump(self.state.weather, f)
         return f"{temp} degrees, {w['state']}"
-
-
-def plain(title):
-    return re.sub(r"[^a-z0-9]", "", re.sub(r"\(\d{4}\)", "", (title or "").lower()))
