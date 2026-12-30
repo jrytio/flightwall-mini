@@ -481,7 +481,7 @@ class Sources:
         elif new_type:
             why = "First one ever here"
         if why and on["rare"] and self.once(("rare", p["hex"], why), 6):
-            self.state.alert("rare", {**p, "why": why}, 12)
+            self.state.alert("rare", {**p, "why": why}, 15)
             return True
         return False
 

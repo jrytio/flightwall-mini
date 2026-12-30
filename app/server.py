@@ -29,7 +29,7 @@ DEFAULTS = {
     "radius": 150, "neat": ["A380", "A350", "A340", "787", "777", "747", "Oddities"], "neat_more": [], "ahead": 15,     # neat planes: miles, which, minutes of warning
     "favorites": [],                                                          # types, flight numbers, registrations that raise the alarm
     "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
-    "change": "fade",                                                        # how one screen makes way for the next, see change.py
+    "change": "fade", "alerts": {k: "flash" for k in change.ALERTS},          # how one screen makes way for the next, and how each alert does, see change.py
     "round": 120, "first": "interesting",                                     # seconds in which all has its turn, and which planes when not all fit
     "view": ["NE", "E", "SE"], "see": 25,                                     # what can be seen from the house: which sides, how many miles
     "off": False, "off_from": "23:00", "off_to": "07:00",                     # every day the wall is dark between these
@@ -45,7 +45,8 @@ class Wall:
         self.settings = json.loads(json.dumps(DEFAULTS))
         saved = self.load(self.path, {})
         self.settings["show"].update({k: bool(v) for k, v in (saved.get("show") or {}).items() if k in DEFAULTS["show"]})
-        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds")})
+        self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds", "alerts")})
+        self.settings["alerts"].update(alerts(saved.get("alerts")))
         self.settings["kinds"].update({k: bool(v) for k, v in (saved.get("kinds") or {}).items() if k in KINDS})
         if "radius" in saved and "near" not in saved:
             # from before there were filters, when a small radius was the only way to see less
@@ -220,7 +221,7 @@ class Wall:
 
     def canvas(self, key, began, data):
         c = Canvas()
-        scenes.draw(key, c, time.time() - began, data, self.logos)
+        scenes.draw(key, c, time.time() - began, {**data, "arrives": self.settings["alerts"].get(key)}, self.logos)
         return c
 
     def draw(self, *this):
@@ -242,7 +243,7 @@ class Wall:
                 nxt.came = time.time()
                 nxt.began, nxt.until = nxt.came - nxt.began, nxt.came + nxt.seconds
                 self.before, self.now = self.last, nxt
-                self.style = "push" if nxt.key in change.LOUD else self.settings["change"]
+                self.style = {"flash": "cut", "push": "push"}.get(self.settings["alerts"].get(nxt.key), self.settings["change"])
                 self.turned = bool(self.before) and self.style != "cut"
             await self.tell()
         s = self.now
@@ -327,6 +328,11 @@ class Wall:
                 await ws.send_str(text)
             except (ConnectionError, RuntimeError):
                 self.watchers.discard(ws)
+
+
+def alerts(wanted):
+    """What is right about these: how each alert comes in."""
+    return {k: v for k, v in (wanted if isinstance(wanted, dict) else {}).items() if k in change.ALERTS and v in change.ARRIVES}
 
 
 def alike(a, b):
@@ -549,6 +555,7 @@ async def settings(request):
             wall.now.until = 0          # so one sees it right away
     if b.get("first") in ("interesting", "newest"):
         s["first"] = b["first"]
+    s["alerts"].update(alerts(b.get("alerts")))
     if isinstance(b.get("kinds"), dict):
         s["kinds"].update({k: bool(v) for k, v in b["kinds"].items() if k in KINDS})
     for k in ("only_seen",):

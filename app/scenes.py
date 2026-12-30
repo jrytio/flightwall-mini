@@ -41,10 +41,6 @@ def ease(x):
     return 1 - (1 - x) ** 3
 
 
-def blink(t, every=1.0):
-    return t % every < every / 2
-
-
 def _logo(c, d, logos, x, y, size):
     """The airline's logo, or a plane pointing the way it is heading."""
     img = logos.fit(d["logo"], size, size) if d.get("logo") else None
@@ -160,35 +156,57 @@ def coming(c, t, d, logos):
     _flies(c, LAST, d)
 
 
-def favorite(c, t, d, logos):
-    """The alarm for a favorite: the whole wall flashes while a plane flies across, then lights run around what there is to know.
+FLASH = 3.2      # seconds
+
+
+def _flash(c, t, d, top, big, bottom, color=AMBER):
+    """The whole wall flashes while a plane flies across, when the page says that this alert does. True while that goes on.
     Slow enough not to bother anybody who can't stand flashing lights: under two a second."""
-    if t < 3.2:
-        on = t % 0.8 < 0.4
-        back, ink = (AMBER, (0, 0, 0)) if on else ((0, 0, 0), AMBER)
-        c.moving, c.clock = True, False
-        c.d.rectangle((0, 0, W, H), fill=back)
-        for text, y, name in (("Your favorite", 13, SMALL), (d.get("favorite") or "", 36, _big(d.get("favorite") or "", W - 6, LARGE, BIG, MEDIUM)), ("is on its way" if d.get("coming") else "is in view", 61, SMALL)):
+    if d.get("arrives") != "flash" or t >= FLASH:
+        return False
+    back, ink = (color, (0, 0, 0)) if t % 0.8 < 0.4 else ((0, 0, 0), color)
+    c.moving, c.clock = True, False
+    c.d.rectangle((0, 0, W, H), fill=back)
+    for text, y, names in ((top, 13, (SMALL, SMALL_LIGHT)), (big, 36, (LARGE, BIG, MEDIUM, SEMI, SMALL)), (bottom, 61, (SMALL, SMALL_LIGHT))):
+        name = _big(text, W - 6, *names)
+        if width(text, name) > W - 6:
+            c.text(3, y, text, name, ink, room=W - 6)
+        else:
             c.text(W // 2, y, text, name, ink, "m")
-        c.d.line((0, 44, int(W * t / 3.2), 44), fill=ink)
-        x = int(-12 + (W + 12) * t / 3.2)
-        c.d.polygon([(x + 12, 44), (x + 4, 42), (x, 38), (x + 1, 44), (x, 50), (x + 4, 46)], fill=ink)
+    c.d.line((0, 44, int(W * t / FLASH), 44), fill=ink)
+    x = int(-12 + (W + 12) * t / FLASH)
+    c.d.polygon([(x + 12, 44), (x + 4, 42), (x, 38), (x + 1, 44), (x, 50), (x + 4, 46)], fill=ink)
+    return True
+
+
+def _after(t, d):
+    """How long the alert's own screen has been up."""
+    return t - FLASH if d.get("arrives") == "flash" else t
+
+
+def favorite(c, t, d, logos):
+    """A favorite, in an amber frame. When it flashes, lights run around it afterwards."""
+    if _flash(c, t, d, "Your favorite", d.get("favorite") or "", "is on its way" if d.get("coming") else "is in view"):
         return
-    (coming if d.get("coming") and d.get("nearest") else overhead)(c, t - 3.2, d, logos)
-    c.moving, px, step = True, c.img.load(), int(t * 8)
+    (coming if d.get("coming") and d.get("nearest") else overhead)(c, _after(t, d), d, logos)
+    runs, px, step = d.get("arrives") == "flash", c.img.load(), int(t * 8)
+    c.moving = c.moving or runs
     edge = [(x, 0) for x in range(W)] + [(W - 1, y) for y in range(H)] + [(x, H - 1) for x in range(W - 1, -1, -1)] + [(0, y) for y in range(H - 1, -1, -1)]
     for i, (x, y) in enumerate(edge):
-        if (i - step) % 12 < 6 and px[x, y] == (0, 0, 0):
+        if (not runs or (i - step) % 12 < 6) and px[x, y] == (0, 0, 0):
             px[x, y] = AMBER
 
 
 def friend_overhead(c, t, d, logos):
     """Someone you know is in the plane above the house."""
-    c.frame(M, AMBER if blink(t, 0.8) or t > 4 else FAINT)
-    c.moving = t < 4.2
+    look = "LOOK UP!" if d.get("bearing") is None or d["miles"] < 0.5 else f"LOOK {compass_word(d['bearing'])}!"
+    if _flash(c, t, d, "That's", d["who"], look):
+        return
+    t = _after(t, d)
+    c.frame(M, AMBER)
     _logo(c, d, logos, 4, 15, 30)
     c.inset = (3, 3)
-    c.text(5, 13, "LOOK UP!" if d.get("bearing") is None or d["miles"] < 0.5 else f"LOOK {compass_word(d['bearing'])}!", SMALL, AMBER)
+    c.text(5, 13, look, SMALL, AMBER)
     line = f"That's {d['who']}"
     c.scroll(38, 28, W - 42, line, _big(line, W - 42, MEDIUM, SEMI, SMALL), WHITE, t)
     c.scroll(38, 41, W - 42, " · ".join(s for s in (d.get("number"), f"{d['from']['city']} to {d['to']['city']}") if s), SMALL_LIGHT, SOFT, t)
@@ -197,13 +215,14 @@ def friend_overhead(c, t, d, logos):
 
 def rare(c, t, d, logos):
     color = RED if d.get("squawk") in ("7500", "7600", "7700") else AMBER
-    on = blink(t, 0.7) or t > 6
-    c.moving = t < 6.2
-    c.d.rectangle((M, M, TOP + 2, M + 11), fill=color if on else FAINT)
-    c.text(M + 2, M + 9, d["why"], _big(d["why"], TOP - M - 2, SMALL, SMALL_LIGHT), (0, 0, 0) if on else color, room=TOP - M - 2)
+    name = d.get("type_name") or _flight(d) or "Unknown plane"
+    if _flash(c, t, d, d["why"], name, _look(d) or "", color):
+        return
+    t = _after(t, d)
+    c.d.rectangle((M, M, TOP + 2, M + 11), fill=color)
+    c.text(M + 2, M + 9, d["why"], _big(d["why"], TOP - M - 2, SMALL, SMALL_LIGHT), (0, 0, 0), room=TOP - M - 2)
     img = logos.fit(d["logo"], 32, 32) if d.get("logo") and not d.get("military") else None
     c.picture(img or big_plane(color, int(d.get("track") or 45) // 15 * 15, 32), M, 15, 33, 33)
-    name = d.get("type_name") or _flight(d) or "Unknown plane"
     c.scroll(38, 29, W - M - 38, name, _big(name, W - M - 38, MEDIUM, SEMI), WHITE, t)
     lines = [" · ".join(x for x in (d.get("airline") or d.get("owner"), _flight(d)) if x) or "Private flight"]
     if d.get("from") and d.get("to"):

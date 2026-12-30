@@ -680,7 +680,7 @@ class InTurn(unittest.TestCase):
                 w, go = self.wall(d, change=style); w.state.planes[:] = [plane, other]
                 go(1); self.assertEqual(w.changes, 0)                      # there was nothing before the first one
                 go(20); self.assertEqual((w.style, w.changes), (style, 0 if style == "cut" else 1))
-                w.state.alert("rare", {**other, "why": "Rare plane"}, 8); go(1); self.assertEqual((w.now.key, w.style), ("rare", "push"))
+                w.state.alert("rare", {**other, "why": "Rare plane"}, 8); go(1); self.assertEqual((w.now.key, w.style), ("rare", "cut"))
                 n = w.changes; go(9); self.assertEqual((w.now.key, w.style, w.changes), ("overhead", style, n + (style != "cut")))
                 time.time = self.real_time
             # halfway through a fade the page is dark, while the wall already has all of the next screen
@@ -688,6 +688,24 @@ class InTurn(unittest.TestCase):
             go(5); w.now.until = 0; asyncio.run(w.step()); w.clock += .5; asyncio.run(w.step())
             self.assertEqual(w.frame, bytes(W * H * 2)); self.assertGreater(len(set(w.rest)), 10)
             w.clock += .6; asyncio.run(w.step()); self.assertIsNone(w.before); self.assertEqual(w.frame, rgb565(w.canvas(*w.last).img))
+
+    def test_each_alert_comes_in_the_way_the_page_says(self):
+        plane = {**samples.make("overhead")[0][1], "hex": "a1"}
+        news = {"favorite": {**plane, "favorite": "A380"}, "rare": {**plane, "why": "Rare plane"}, "friend_overhead": {**samples.make("friend_overhead")[0][1], "hex": "a1"}}
+        with tempfile.TemporaryDirectory() as d:
+            for key, data in news.items():
+                for way, style in (("flash", "cut"), ("push", "push"), ("calm", "dissolve")):
+                    w, go = self.wall(d, change="dissolve", alerts={key: way, "x": "flash", "rare" if key != "rare" else "favorite": "loud"}); w.state.planes[:] = [plane]
+                    self.assertEqual((w.settings["alerts"][key], len(w.settings["alerts"]), "loud" in w.settings["alerts"].values()), (way, 3, False))
+                    go(3); w.state.alert(key, data, 15); go(2); self.assertEqual((w.now.key, w.style), (key, style))
+                    bright = []
+                    for _ in range(80):
+                        asyncio.run(w.step()); w.clock += .05; bright.append(sum(w.frame[1::2]) > 8192 * 128)
+                    ups = sum(b and not a for a, b in zip(bright, bright[1:]))
+                    self.assertEqual(ups > 0, way == "flash", (key, way)); self.assertLessEqual(ups, 4)
+                    time.time = self.real_time
+        for d in ({"why": "First one ever here", "type_name": "A very long aircraft name that never ends at all"}, {"why": "W" * 40, "type_name": None, "bearing": None}, {"squawk": "7700", "why": "Emergency"}):      # whatever it is called
+            for t in (.1, .5, 3.1, 3.3): scenes.draw("rare", Canvas(), t, {**plane, "arrives": "flash", **d}, w.logos)
 
     def test_the_wall_is_told_how_to_change(self):
         from aiohttp.test_utils import TestClient, TestServer
