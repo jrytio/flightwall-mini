@@ -137,14 +137,8 @@ def overhead(c, t, d, logos):
 
 
 def new_plane(c, t, d, logos):
-    """A plane just came over: it flies in and pulls its screen along."""
+    """A plane just came over. It jumps the line, but comes up as calmly as the others: movement is for alerts."""
     overhead(c, t, d, logos)
-    if t < 1.5:
-        c.moving = True
-        x = int((W + 40) * t / 1.5) - 40
-        if x + 16 < W:
-            c.d.rectangle((max(0, x + 16), 0, W, H), fill=(0, 0, 0))
-        c.picture(big_plane(AMBER, 90, 40), x, 12)
 
 
 def coming(c, t, d, logos):

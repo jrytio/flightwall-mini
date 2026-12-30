@@ -1,6 +1,8 @@
 """What the server tells the real wall. The other end is firmware/src/feed.h; the messages are described there."""
 import struct
 
+from .change import NUMBER, SECONDS
+
 ROW, ROWS = 256, 64
 
 
@@ -28,6 +30,11 @@ def slides(lines):
         round_ = s.wait + s.way / s.speed
         out += struct.pack("<4BHHBHHH", s.x, s.y, s.w, s.h, s.way, int(s.wait * 1000), s.speed, int(t % round_ * 1000), _565(s.color), _565(s.back)) + s.bits
     return message("S", out)
+
+
+def change(style):
+    """The picture that follows takes the place of the one before in this way."""
+    return message("C", struct.pack("<BH", NUMBER[style], int(SECONDS[style] * 1000)))
 
 
 def clock(epoch, zone):

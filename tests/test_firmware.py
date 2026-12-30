@@ -1,7 +1,8 @@
 """python -m unittest tests.test_firmware   (inside the builder image): the wall's own C++ against the server's side."""
 import hashlib, os, random, re, ssl, struct, subprocess, tempfile, time, unittest
 from types import SimpleNamespace as Line
-from app import feed
+from PIL import Image
+from app import change, feed
 
 HERE = os.path.dirname(__file__)
 SRC = os.path.join(HERE, "..", "firmware")
@@ -16,7 +17,7 @@ class Firmware(unittest.TestCase):
         lib = os.path.join(SRC, "lib", "qrcodegen")
         flags = ["-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover", "-Wall", "-I" + lib]
         subprocess.run(["gcc", *flags, "-c", os.path.join(lib, "qrcodegen.c"), "-o", cls.exe + ".qr.o"], check=True)
-        subprocess.run(["g++", "-std=c++17", *flags, os.path.join(SRC, "test", "host.cpp"), *(os.path.join(SRC, "src", f) for f in ("canvas.cpp", "screens.cpp", "feed.cpp", "words.cpp")), cls.exe + ".qr.o", "-o", cls.exe], check=True)
+        subprocess.run(["g++", "-std=c++17", *flags, os.path.join(SRC, "test", "host.cpp"), *(os.path.join(SRC, "src", f) for f in ("canvas.cpp", "change.cpp", "screens.cpp", "feed.cpp", "words.cpp")), cls.exe + ".qr.o", "-o", cls.exe], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -109,6 +110,28 @@ class Firmware(unittest.TestCase):
                 self.assertEqual(self.stream(bad, 1, 10)[0], 3, bad[:20])
         for seed in range(60):
             n = rnd.randrange(1, 400); self.assertIn(self.stream(feed.message("S", bytes([rnd.randrange(4)]) + bytes(rnd.choice((1, 9, 40)) for _ in range(n))), seed, 3000)[0], (0, 3))
+
+    def test_screens_change_the_way_the_server_draws_it(self):
+        rnd = random.Random(7); wide = lambda p: bytes([(p >> 11) * 0x21 >> 2 & 255, (p >> 5 & 63) * 0x41 >> 4 & 255, (p & 31) * 0x21 >> 2 & 255])
+        raw = [struct.pack("<8192H", *(rnd.choice((0, 0, 65535, rnd.randrange(65536))) for _ in range(8192))) for _ in range(3)]
+        a, b, c = (Image.frombytes("RGB", (128, 64), b"".join(map(wide, struct.unpack("<8192H", r)))) for r in raw)
+        def wall(style, ms, *more):
+            r = subprocess.run([self.exe, "change", str(change.NUMBER[style]), str(ms)], input=b"".join((raw[0], raw[1], *more)), capture_output=True)
+            self.assertEqual((r.returncode, r.stderr, len(r.stdout)), (0, b"", 128 * 64 * 3)); return r.stdout
+        far = lambda x, y: max(abs(i - j) for i, j in zip(x, y))
+        for style in change.NUMBER:
+            self.assertEqual(wall(style, 0), a.tobytes()); self.assertEqual(wall(style, 1000), b.tobytes())
+            for ms in (130, 375, 500, 640, 900):
+                self.assertLessEqual(far(wall(style, ms), change.blend(style, a, b, ms / 1000).tobytes()), 0 if style in ("push", "dissolve") else 4, (style, ms))
+            # another one in the middle goes on from there: no jump (the wall keeps 5 or 6 bits of each color)
+            self.assertLessEqual(far(wall(style, 400, raw[2]), wall(style, 400)), 8, style)
+        self.assertEqual(set(wall("fade", 500)), {0})
+        self.assertEqual([min(change.GRAIN.tobytes()), max(change.GRAIN.tobytes())], [0, 255])
+
+    def test_a_change_is_told_before_its_picture(self):
+        x, y = bytes(FRAME), b"\x55" * FRAME
+        code, said, got = self.stream(feed.picture(None, x) + feed.change("fade") + feed.picture(x, y) + feed.change("push") + feed.message("C", b"x") + feed.light(5), 3)
+        self.assertEqual((code, said[:3], got), (0, ["change1,1000", "change4,600", "2"], y))
 
     def ask(self, question):
         r = subprocess.run([self.exe, "name"], input=question, capture_output=True)
