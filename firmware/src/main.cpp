@@ -92,7 +92,7 @@ static void enterSetup(Why w) {
 static void enterLive() {
   portalStop();
   mode = LIVE; since = lastWifi = lastData = millis(); lastTry = 0;
-  Serial.printf("on %s as %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+  Serial.printf("on %s as %s, %d dBm, channel %d, access point %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), (int)WiFi.RSSI(), (int)WiFi.channel(), WiFi.BSSIDstr().c_str());
 }
 
 // ---- setup: the phone's wish, and quietly trying the network we knew ----
@@ -268,6 +268,9 @@ void setup() {
   WiFi.persistent(false);
   WiFi.setHostname("flightwall");
   WiFi.setSleep(false);
+  // With several access points of one name, join the strongest. By itself it takes the first one it hears, however weak.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
     int r = info.wifi_sta_disconnected.reason;
     if (r != WIFI_REASON_ASSOC_LEAVE) reason = r;
