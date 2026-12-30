@@ -43,3 +43,9 @@ def short(said):
 
 def name(code, fallback=None):
     return NAMES.get(code or "") or short(fallback) or (code or None)
+
+
+def callsign(said):
+    """What a plane calls itself, or None. Some radios were never told and send a filler: 00000000, 12345678, ????????."""
+    said = (said or "").strip()
+    return None if len(set(said)) < 2 or not re.search(r"[A-Z1-9]", said) or said == "12345678" else said
