@@ -102,10 +102,14 @@ class Drawing(unittest.TestCase):
                 put(data, "2", "wall.bin"); self.assertEqual((newest()["version"], newest()["file"]), ("2", os.path.join(data, "firmware", "wall.bin")))
 
     def test_the_last_line_says_where_it_is(self):
-        for d, want in (({"bearing": 315, "miles": 4.2}, ["Northwest", "4mi", "FL380"]), ({"bearing": 0, "miles": 1}, ["North", "1mi", "FL380"]), ({"bearing": 359.9, "miles": 120.6}, ["North", "121mi", "FL380"]), ({"bearing": 90, "miles": .3}, ["Overhead", "FL380"]), ({"track": 180}, ["FL380"]),
-                        ({"bearing": 90, "miles": 14, "alt": 10800}, ["East", "14mi", "10,800 ft"]), ({"bearing": 225, "miles": 14, "alt": 10800}, ["Southwest", "14mi", "10,800"]), ({"bearing": 225, "miles": 14, "alt": None}, ["Southwest", "14mi"])):
+        for d, want in (({"bearing": 315, "miles": 4.2}, ["NW", "4mi", "FL380"]), ({"bearing": 0, "miles": 1}, ["N", "1mi", "FL380"]), ({"bearing": 359.9, "miles": 120.6}, ["N", "121mi", "FL380"]), ({"bearing": 90, "miles": .3}, ["Overhead", "FL380"]), ({"track": 180}, ["FL380"]),
+                        ({"bearing": 90, "miles": 14, "alt": 10800}, ["E", "14mi", "10,800 ft"]), ({"bearing": 295, "miles": 118, "alt": 10800}, ["WNW", "118mi", "10,800 ft"]), ({"bearing": 225, "miles": 14, "alt": None}, ["SW", "14mi"])):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
             scenes._flies(c, 60, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want)
+
+    def test_the_sixteen_directions(self):
+        self.assertEqual([scenes.compass_word(k * 22.5) for k in range(17)], "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW N".split())
+        self.assertEqual([scenes.compass_word(x) for x in (11.2, 11.3, 348.7, 348.8, 359.9)], ["N", "NNE", "NNW", "N", "N"])
 
     def test_a_triangle_says_whether_it_comes_closer(self):
         at = lambda bearing, track: scenes._closer({"bearing": bearing, "track": track})
@@ -137,13 +141,12 @@ class Drawing(unittest.TestCase):
 
     def test_the_last_line_never_runs_together(self):
         for x, right in ((2, W - 1), (5, W - 5)):
-            for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, 200)] + [(0, .2)]:
-                for alt in (900, 9400, 38000, 45000):
+            for bearing, miles in [(b, m) for b in range(0, 360, 22) for m in (3, 14, 200)] + [(0, .2)]:
+                for alt in (900, 9400, 17900, 45000):
                     c = Canvas(); scenes._flies(c, 61, {"alt": alt, "bearing": bearing, "track": bearing, "miles": miles, "climb": -900}, scenes.SKY, x, right)
                     at = lambda ink: [i for i in range(W) if any(c.img.getpixel((i, y)) == ink for y in range(48, H))]
                     self.assertLess(max(at(scenes.SKY)), right); high = [i for i in at(scenes.SOFT) + at(scenes.AMBER) if i > max(at(scenes.SKY))]
-                    if miles < 100: self.assertTrue(high, (x, bearing, miles, alt))
-                    if high: self.assertGreaterEqual(min(high) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
+                    self.assertGreaterEqual(min(high) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
     def test_where_to_look(self):
         self.assertEqual([scenes._look(d) for d in ({"bearing": 180, "miles": 2.2}, {"bearing": 10, "miles": 0.3}, {})], ["Look S, 2 mi away", "Right above you", None])

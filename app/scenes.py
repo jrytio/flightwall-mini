@@ -12,13 +12,12 @@ from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, R
 M = 2                                   # the margin: nothing but a flash or the lights comes closer to the edge than this many pixels
 FIRST, LAST = M + 8, H - M - 2          # the baselines of the first and the last line; below it there is room for the tail of a g
 TOP = W - M - width("12:59", SMALL) - 5     # how far the first line may go: the time is in the upper right corner of every screen
-COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-DIRECTIONS = ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"]
+COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 AWAY = (255, 80, 0)                     # deeper than the amber of the words next to it
 
 
 def compass_word(deg):
-    return COMPASS[int((deg + 22.5) % 360 // 45)]
+    return COMPASS[int((deg + 11.25) % 360 // 22.5)]
 
 
 def clock(at):
@@ -64,7 +63,7 @@ def _look(d):
 def _nearest(d):
     """When and where a plane comes closest."""
     n = d.get("nearest")
-    return n and f"Nearest {clock(n['at'])}, {n['miles']:.0f} mi {compass_word(n['bearing'])}"
+    return n and f"Nearest {clock(n['at'])[:-3]}, {n['miles']:.0f}mi {compass_word(n['bearing'])}"      # within the hour: no AM or PM, or it has to scroll
 
 
 def _closer(d):
@@ -86,22 +85,18 @@ def _flies(c, y, d, color=AMBER, x=M, right=W - M):
     """Last line for a plane: where it is from here and how high. In front of both numbers the same small triangle says which way they go: the miles
     down in green when it comes closer, up in orange when it goes away. It belongs to the number and only knows up and down: everybody takes an arrow in
     eight directions for the way it flies."""
-    high = "" if d.get("alt") is None else height(d["alt"])
-    where = [] if d.get("bearing") is None else ["Overhead"] if d["miles"] < 0.5 else [DIRECTIONS[int((d["bearing"] + 22.5) % 360 // 45)], f"{d['miles']:.0f}mi"]
-    long = lambda name: sum(width(w, name) for w in where) + (11 if len(where) > 1 else 0)      # 11: a gap and the triangle
-    # the long names next to a height in feet: first the "ft" goes, then the bold letters
-    tries = [(name, text) for name, text in ((SMALL, high), (SMALL, high.removesuffix(" ft")), (SMALL_LIGHT, high.removesuffix(" ft"))) if long(name) + 5 + width(text, SMALL_LIGHT) <= right - x]
-    name, high = tries[0] if tries else (SMALL_LIGHT, "")
     end = x
-    if where:
-        end += c.text(x, y, where[0], name, color)
-        if len(where) > 1:
-            end += 11
+    if d.get("bearing") is not None:
+        near = d["miles"] < 0.5
+        end += c.text(x, y, "Overhead" if near else compass_word(d["bearing"]), SMALL, color)
+        if not near:
+            end += 11      # a gap and the triangle
             if _closer(d):
                 _trend(c, end, y, _closer(d) < 0, GREEN if _closer(d) > 0 else AWAY)
-            end += c.text(end, y, where[1], name, color)
-    if not high:
+            end += c.text(end, y, f"{d['miles']:.0f}mi", SMALL, color)
+    if d.get("alt") is None:
         return
+    high = height(d["alt"])
     left = right - width(high, SMALL_LIGHT)
     c.text(right, y, high, SMALL_LIGHT, SOFT, "r")
     climb = d.get("climb") or 0
