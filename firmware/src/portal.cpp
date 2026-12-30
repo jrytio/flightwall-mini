@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <esp_http_server.h>
+#include <esp_wifi.h>
 #include <mutex>
 #include "page.h"
 #include "store.h"
@@ -20,15 +21,37 @@ static std::string state = "idle", said, address, networks;
 // ---- the networks around ----
 
 // While the radio listens on other channels, a phone can't reach the wall: keep it short.
-constexpr uint32_t LISTEN = 120;           // ms a channel, about 1.6 s in all
+constexpr uint32_t LISTEN = 120;           // ms a channel
+constexpr uint32_t PATIENCE = 12000;       // for all channels: 5.7 s was measured on a real wall with 30 networks around
+static uint32_t lookedAt;
 
-static void look() { WiFi.scanDelete(); WiFi.scanNetworks(true, false, false, LISTEN); looking = true; }
+// Not WiFi.scanNetworks(): that calls a search in the background failed after 20 channels' time, which was too soon for
+// that wall, so the list started over for ever. It also leaves part of the settings to chance. Its results are fine.
+static bool search(const char* ssid = nullptr) {
+  WiFi.scanDelete();
+  wifi_scan_config_t c = {};
+  c.ssid = (uint8_t*)ssid;
+  c.show_hidden = ssid != nullptr;
+  c.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+  c.scan_time.active.min = 100;
+  c.scan_time.active.max = LISTEN;
+  c.home_chan_dwell_time = 30;
+  lookedAt = millis();
+  esp_err_t e = esp_wifi_scan_start(&c, false);
+  if (e != ESP_OK) Serial.printf("wifi: the search didn't start, %s\n", esp_err_to_name(e));
+  return e == ESP_OK;
+}
+
+static void look() { search(); looking = true; }
 
 static void found() {
   if (!looking) return;
-  int n = WiFi.scanComplete();
-  if (n == WIFI_SCAN_RUNNING) return;
-  if (n < 0) { look(); return; }
+  int n = WiFi.scanComplete();              // below 0 until there are results
+  if (n < 0) {
+    if (millis() - lookedAt > PATIENCE) { esp_wifi_scan_stop(); look(); }
+    return;
+  }
+  Serial.printf("wifi: %d networks in %lu ms\n", n, millis() - lookedAt);
   networks.clear();
   for (int i = 0; i < n; i++) {
     String name = WiFi.SSID(i);
@@ -44,9 +67,22 @@ static void found() {
 
 bool portalFinds(const String& ssid) {
   { std::lock_guard<std::mutex> hold(guard); if (looking) return false; }
-  int n = WiFi.scanNetworks(false, true, false, LISTEN, 0, ssid.c_str());
+  if (!search(ssid.c_str())) return false;
+  int n;
+  while ((n = WiFi.scanComplete()) < 0 && millis() - lookedAt < PATIENCE) delay(20);
+  if (n < 0) esp_wifi_scan_stop();
   WiFi.scanDelete();
   return n > 0;
+}
+
+// The radio can't join a network while it searches for all of them.
+void portalQuiet() {
+  std::lock_guard<std::mutex> hold(guard);
+  if (!looking) return;
+  esp_wifi_scan_stop();
+  delay(50);
+  WiFi.scanDelete();
+  looking = false;
 }
 
 // ---- the page ----
@@ -71,7 +107,7 @@ static esp_err_t sendNetworks(httpd_req_t* r) {
   {
     std::lock_guard<std::mutex> hold(guard);
     reading = true;
-    if (!looking && httpd_req_get_url_query_len(r)) look();      // "?again=1"
+    if (!looking && state != "busy" && httpd_req_get_url_query_len(r)) look();      // "?again=1"
     found();
     out = std::string("{\"ready\":") + (looking ? "false" : "true") + ",\"server\":" + jsonText(address) + ",\"networks\":[" + (looking ? "" : networks) + "]}";
   }
@@ -132,7 +168,7 @@ void portalStart() {
   WiFi.mode(WIFI_STA);
   // The list first, and only then our own network: a phone that joins in the middle of a search gets lost.
   look();
-  for (uint32_t t = millis(); looking && millis() - t < 4000;) { delay(20); found(); }
+  for (uint32_t t = millis(); looking && millis() - t < PATIENCE;) { delay(20); found(); }
   state = "idle"; said = ""; wished = reading = false; address = saved.server.c_str();
   WiFi.mode(WIFI_AP_STA);
   // 8 digits: long enough for WPA2, short enough to type. Drawn with the radio on, which makes it truly random.
@@ -150,8 +186,7 @@ void portalStop() {
   if (web) httpd_stop(web);
   web = nullptr;
   names.stop();
-  WiFi.scanDelete();
-  looking = false;
+  portalQuiet();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);

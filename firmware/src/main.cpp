@@ -110,6 +110,7 @@ static bool waitForWifi(uint32_t ms) {
 
 static void tryWish(const Wish& w) {
   say("Joining", w.ssid, "", AMBER);
+  portalQuiet();
   begin(w.ssid, w.pass);
   if (!waitForWifi(25000)) {
     int r = reason;
