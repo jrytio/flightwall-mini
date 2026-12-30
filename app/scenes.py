@@ -13,7 +13,6 @@ M = 2                                   # the margin: nothing but a flash or the
 FIRST, LAST = M + 8, H - M - 2          # the baselines of the first and the last line; below it there is room for the tail of a g
 TOP = W - M - width("12:59", SMALL) - 5     # how far the first line may go: the time is in the upper right corner of every screen
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-AWAY = (255, 80, 0)                     # deeper than the amber of the words next to it
 
 
 def compass_word(deg):
@@ -75,24 +74,16 @@ def _closer(d):
     return 0 if abs(toward) < 0.17 else 1 if toward > 0 else -1      # within 10 degrees of square to us
 
 
-def _trend(c, right, y, up, color):
-    """The small triangle in front of a number: up when the number grows, down when it shrinks. Nothing when it stays about the same."""
-    cx, tip = right - 5, 2 if up else -2
-    c.d.polygon([(cx - 2, y - 4 + tip // 2), (cx + 2, y - 4 + tip // 2), (cx, y - 4 - tip // 2)], fill=color)
-
-
 def _flies(c, y, d, color=AMBER, x=M, right=W - M):
-    """Last line for a plane: where it is from here and how high. In front of both numbers the same small triangle says which way they go: the miles
-    down in green when it comes closer, up in orange when it goes away. It belongs to the number and only knows up and down: everybody takes an arrow in
-    eight directions for the way it flies."""
+    """Last line for a plane: where it is from here, with a dot that is green when it comes closer, red when it goes away and gray when it
+    flies past at about the same distance, and how high. No arrow: everybody takes one for the way it flies."""
     end = x
     if d.get("bearing") is not None:
         near = d["miles"] < 0.5
         end += c.text(x, y, "Overhead" if near else compass_word(d["bearing"]), SMALL, color)
         if not near:
-            end += 11      # a gap and the triangle
-            if _closer(d):
-                _trend(c, end, y, _closer(d) < 0, GREEN if _closer(d) > 0 else AWAY)
+            c.d.ellipse((end + 3, y - 6, end + 7, y - 2), fill={1: GREEN, 0: SOFT, -1: RED}[_closer(d)])
+            end += 11
             end += c.text(end, y, f"{d['miles']:.0f}mi", SMALL, color)
     if d.get("alt") is None:
         return
@@ -101,7 +92,8 @@ def _flies(c, y, d, color=AMBER, x=M, right=W - M):
     c.text(right, y, high, SMALL_LIGHT, SOFT, "r")
     climb = d.get("climb") or 0
     if abs(climb) > 250 and left - end > 11:
-        _trend(c, left, y, climb > 0, GREEN if climb > 0 else AMBER)
+        cx, up = left - 5, 2 if climb > 0 else -2
+        c.d.polygon([(cx - 2, y - 4 + up // 2), (cx + 2, y - 4 + up // 2), (cx, y - 4 - up // 2)], fill=GREEN if climb > 0 else AMBER)
 
 
 def _route(c, x, y, d):

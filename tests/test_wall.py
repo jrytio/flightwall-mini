@@ -110,20 +110,15 @@ class Drawing(unittest.TestCase):
     def test_the_eight_directions(self):
         self.assertEqual([scenes.compass_word(x) for x in (0, 22.4, 22.6, 90, 135, 180, 225, 270, 315, 337.4, 337.6, 359.9)], "N N NE E SE S SW W NW NW N N".split())
 
-    def test_a_triangle_says_whether_it_comes_closer(self):
+    def test_the_dot_says_whether_it_comes_closer(self):
         at = lambda bearing, track: scenes._closer({"bearing": bearing, "track": track})
         self.assertEqual([at(0, 180), at(0, 0), at(0, 90), at(0, 270), at(350, 175), at(10, 355), at(90, 225), at(None, 90), at(90, None)], [1, -1, 0, 0, 1, -1, 1, 0, 0])
         # one that flies straight past: closer, about the same, away, and never back
         seen = [at(math.degrees(math.atan2(x, 5)) % 360, 90) for x in range(-60, 61)]
         self.assertEqual(seen, sorted(seen, reverse=True)); self.assertEqual(set(seen), {1, 0, -1}); self.assertLess(seen.count(0), 4)
-        # the miles go down in green, or up in orange. The same shape as in front of the height, and none when the number stays about the same
-        def shape(ink, **d):
-            c = Canvas(); scenes._flies(c, 60, {"bearing": 0, "miles": 9, **d}); on = [(x, y) for y in range(H) for x in range(W) if c.img.getpixel((x, y)) == ink]
-            return on and {(x - min(on)[0], y - min(p[1] for p in on)) for x, y in on}
-        closer, away = shape(scenes.GREEN, track=180), shape(scenes.AWAY, track=0)
-        self.assertEqual([shape(k, track=90) for k in (scenes.GREEN, scenes.AWAY)], [[], []]); self.assertEqual((shape(scenes.AWAY, track=180), shape(scenes.GREEN, track=0)), ([], []))
-        self.assertEqual(away, shape(scenes.GREEN, track=90, alt=9000, climb=900)); self.assertEqual({(x, 2 - y) for x, y in closer}, away)
-        wide = lambda y, on: sum(p[1] == y for p in on); self.assertEqual([wide(y, away) for y in (0, 2)], [1, 5])
+        inks = (scenes.GREEN, scenes.SOFT, scenes.RED)
+        for track, ink in ((180, scenes.GREEN), (90, scenes.SOFT), (0, scenes.RED), (None, scenes.SOFT)):
+            c = Canvas(); scenes._flies(c, 60, {"bearing": 0, "miles": 9, "track": track}); self.assertEqual([k for k in inks if k in {x[1] for x in c.img.getcolors()}], [ink])
 
     def test_nothing_is_said_twice(self):
         with tempfile.TemporaryDirectory() as d:
