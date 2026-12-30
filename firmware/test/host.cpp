@@ -33,6 +33,13 @@ int main(int n, char** a) {
         at += used;
       }
     }
+    if (n > 4) {                                 // and then this many milliseconds go by, in steps
+      uint32_t now = 0xFFFFFF00u, end = now + atoi(a[4]);      // the clock of the wall starts over every 49 days
+      unsigned steps = 0;
+      feed.slide(now);
+      while (now != end) { now += end - now < 7 ? end - now : 7; steps += feed.slide(now); }
+      printf("%u ", steps);
+    }
     save(a[2]);
     printf("%u %u %d %d %s\n", feed.pictures, feed.epoch, feed.zone, feed.light, feed.offer);
     return 0;
@@ -72,11 +79,23 @@ int main(int n, char** a) {
   assert(!t.passed(20000) && !t.failed(6 * 60000 + 1) && t.failed(20001 + 6 * 60000));
   std::string h, v, s;
   uint16_t p;
+  bool safe;
   uint32_t size;
-  assert(splitHost("192.168.1.20:8770", h, p) && h == "192.168.1.20" && p == 8770);
-  assert(splitHost("server.local", h, p) && p == 8770);
-  assert(splitHost("a:1", h, p) && p == 1);
-  for (const char* bad : {"", ":80", "a b", "a/b", "a:", "a:0", "a:70000", "a:8x", "a\r\nX: y", "a:80:90"}) assert(!splitHost(bad, h, p));
+  assert(splitHost("192.168.1.20:8770", h, p, safe) && h == "192.168.1.20" && p == 8770 && !safe);
+  assert(splitHost("server.local", h, p, safe) && p == 8770);
+  assert(splitHost("a:1", h, p, safe) && p == 1);
+  for (const char* bad : {"", ":80", "a b", "a/b", "a:", "a:0", "a:70000", "a:8x", "a\r\nX: y", "a:80:90"}) assert(!splitHost(bad, h, p, safe));
+  assert(splitHost("https://wall.example.com", h, p, safe) && h == "wall.example.com" && p == 443 && safe);
+  assert(splitHost("https://a:8443", h, p, safe) && h == "a" && p == 8443 && safe);
+  for (const char* bad : {"https://", "https://:443", "https://a/b", "https://https://a", "http://a", "ftp://a", "https:/a", "https://a@b"}) assert(!splitHost(bad, h, p, safe));
+  assert(tidyHost(" HTTPS://wall.example.com/ ") == "https://wall.example.com" && tidyHost("Http://a:1") == "a:1");      // never quietly less than asked for
+  assert(bareHost("https://a:8443") == "a:8443" && bareHost("a:1") == "a:1");
+  auto reply = [](const std::string& t) { Reply r; for (char c : t) r.take(c); return r; };
+  Reply r = reply("HTTP/1.0 200 OK\r\nServer: x\r\nContent-LENGTH: 865712\r\n\r\nHTTP/1.0 500");
+  assert(r.done && !r.bad && r.code == 200 && r.length == 865712);
+  r = reply("HTTP/1.1 404 Not Found\r\n\r\n"); assert(r.done && r.code == 404 && r.length == -1);
+  r = reply("HTTP/1.0 200 OK\r\nContent-Length: 5\r\n"); assert(!r.done && !r.bad);
+  for (std::string bad : {std::string("\r\n"), std::string("hello\r\n"), std::string("HTTP/1.0 2x\r\n"), std::string(5000, 'a'), "HTTP/1.0 200 OK\r\n" + std::string(5000, 'a')}) { r = reply(bad); assert(r.bad && !r.done); }
   assert(jsonText("a\"b\\c\n<é") == "\"a\\\"b\\\\c\\u000a\\u003cé\"");
   std::string form = "ssid=My+Caf%C3%A9+%26+Bar&pass=a%2Bb%3D%25c%&server=+http%3A%2F%2F10.0.0.5%3A8770%2F";
   assert(formValue(form, "ssid") == "My Café & Bar" && formValue(form, "pass") == "a+b=%c%" && tidyHost(formValue(form, "server")) == "10.0.0.5:8770");

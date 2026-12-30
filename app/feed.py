@@ -16,6 +16,20 @@ def picture(old, new):
     return message("F", struct.pack("<Q", sum(1 << y for y in rows)) + b"".join(new[y * ROW:(y + 1) * ROW] for y in rows))
 
 
+def _565(color):
+    r, g, b = color
+    return (r & 0xF8) << 8 | (g & 0xFC) << 3 | b >> 3
+
+
+def slides(lines):
+    """The long lines the wall slides along by itself: [(Slide, seconds it has been going)]. They take the place of the ones before; none is fine too."""
+    out = bytes([len(lines)])
+    for s, t in lines:
+        round_ = s.wait + s.way / s.speed
+        out += struct.pack("<4BHHBHHH", s.x, s.y, s.w, s.h, s.way, int(s.wait * 1000), s.speed, int(t % round_ * 1000), _565(s.color), _565(s.back)) + s.bits
+    return message("S", out)
+
+
 def clock(epoch, zone):
     return message("T", struct.pack("<Ii", int(epoch), int(zone)))
 

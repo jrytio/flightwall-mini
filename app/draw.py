@@ -2,6 +2,7 @@
 import os
 import unicodedata
 from functools import lru_cache
+from typing import NamedTuple
 
 from PIL import Image, ImageChops, ImageDraw
 
@@ -103,13 +104,28 @@ def fit(text, name, room):
     return text.rstrip(" ,.:-") + "..."
 
 
+class Slide(NamedTuple):
+    """A line too long for its place, for a wall that slides it along by itself. `bits` is the line and the gap after it, one bit a dot, whole bytes a row."""
+    x: int
+    y: int
+    w: int
+    h: int
+    way: int
+    bits: bytes
+    color: tuple
+    back: tuple
+    wait: float
+    speed: int
+
+
 class Canvas:
     def __init__(self):
+        self.lines = []       # (slide, seconds it has been going, how its place looked right after it was drawn)
         self.img = Image.new("RGB", (W, H))
         self.d = ImageDraw.Draw(self.img)
         self.moving = False   # a scene sets this when it wants to be drawn again right away
         self.clock = True     # a scene without room for the time in the corner clears this
-        self.corner, self.inset = (0, 0, 0), 0      # what is behind the clock in the upper right, and how far it keeps from the edge
+        self.corner, self.inset = (0, 0, 0), (0, 0)      # what is behind the clock in the upper right, and how much further in and down it goes
 
     def text(self, x, y, text, name=SMALL, color=WHITE, anchor="l", room=None):
         """One line of text; y is the baseline. Gives back its width."""
@@ -131,11 +147,31 @@ class Canvas:
         way = w + gap
         off = int(max(0, (t % (wait + way / speed)) - wait) * speed)
         mask, pad, top, _ = font(name).mask(str(text))
+        place = (x, y - top, x + room, y - top + mask.height)
+        behind = self.img.crop(place).getcolors(1)      # one color, or the wall can't fill in what the letters leave free
         strip = Image.new("L", (room, mask.height))
         for start in (-off, way - off):
             if start < room:
                 strip.paste(mask, (start - pad, 0), mask)
         self.img.paste(color, (x, y - top), strip)
+        if behind and x >= 0 and place[1] >= 0 and place[2] <= W and place[3] <= H:
+            ring = Image.new("1", (way, mask.height))
+            for start in (0, way):
+                ring.paste(255, (start - pad, 0), mask)
+            self.lines.append((Slide(x, place[1], room, mask.height, way, ring.tobytes(), tuple(color), behind[0][1], wait, speed), t, self.img.crop(place).tobytes()))
+
+    def slides(self, most=3, room=1400):
+        """The lines the wall can slide by itself, and the picture without them. Not one that something was drawn over later."""
+        out, rest = [], self.img
+        for s, t, looked in self.lines:
+            place = (s.x, s.y, s.x + s.w, s.y + s.h)
+            if len(out) == most or len(s.bits) > room or s.way > 1200 or self.img.crop(place).tobytes() != looked:
+                continue
+            room -= len(s.bits)
+            rest = rest.copy() if rest is self.img else rest
+            rest.paste(s.back, place)
+            out.append((s, t))
+        return out, rest
 
     def picture(self, img, x, y, w=None, h=None, part=1.0):
         """A logo, centred in its box. `part` < 1 shows only its left part (used to reveal it)."""
@@ -147,17 +183,9 @@ class Canvas:
             img = img.crop((0, 0, max(1, int(img.width * part)), img.height))
         self.img.paste(img, (left, up), img.getchannel("A"))
 
-    def arrow(self, cx, cy, step, color=AMBER, r=4):
-        """An arrow in one of eight directions, clockwise from straight up."""
-        dx, dy = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))[step % 8]
-        tip = (cx + dx * r, cy + dy * r)
-        self.d.line(((cx - dx * r, cy - dy * r), tip), fill=color)
-        for ex, ey in ((-dx, 0), (0, -dy)) if dx and dy else ((-dx - dy, -dy - dx), (-dx + dy, -dy + dx)):
-            self.d.line((tip, (tip[0] + ex * (r if dx and dy else r - 1), tip[1] + ey * (r if dx and dy else r - 1))), fill=color)
-
-    def frame(self, color, n=1):
-        for i in range(n):
-            self.d.rectangle((i, i, W - 1 - i, H - 1 - i), outline=color)
+    def frame(self, i, color):
+        """A line all around, i pixels from the edge."""
+        self.d.rectangle((i, i, W - 1 - i, H - 1 - i), outline=color)
 
 
 def sprite(rows, color, more=None):

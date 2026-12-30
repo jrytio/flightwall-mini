@@ -1,4 +1,5 @@
 #include "words.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,10 +15,16 @@ std::string jsonText(const std::string& s) {
   return out + "\"";
 }
 
-bool splitHost(const std::string& s, std::string& host, uint16_t& port) {
+static const std::string SAFE = "https://";
+
+std::string bareHost(const std::string& s) { return s.compare(0, SAFE.size(), SAFE) ? s : s.substr(SAFE.size()); }
+
+bool splitHost(const std::string& address, std::string& host, uint16_t& port, bool& secure) {
+  const std::string s = bareHost(address);
+  secure = s.size() != address.size();
   size_t colon = s.find(':');
   host = s.substr(0, colon);
-  port = 8770;
+  port = secure ? 443 : 8770;
   if (host.empty() || host.size() > 64) return false;
   for (char c : host) if (!isalnum((unsigned char)c) && c != '.' && c != '-') return false;
   if (colon == std::string::npos) return true;
@@ -53,6 +60,8 @@ std::string tidyHost(std::string s) {
   auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
   while (s.size() && space(s.back())) s.pop_back();
   while (s.size() && space(s.front())) s.erase(0, 1);
+  size_t scheme = s.find("://");
+  for (size_t i = 0; scheme != std::string::npos && i < scheme; i++) s[i] = tolower((unsigned char)s[i]);
   if (s.compare(0, 7, "http://") == 0) s.erase(0, 7);
   while (s.size() && s.back() == '/') s.pop_back();
   return s;
@@ -74,4 +83,21 @@ size_t nameReply(const uint8_t* q, size_t n, uint8_t* out, const uint8_t ip[4]) 
   const uint8_t a[] = {0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 5, 0, 4, ip[0], ip[1], ip[2], ip[3]};   // good for 5 seconds: the phone soon wants the real one again
   memcpy(out + end, a, sizeof a);
   return end + sizeof a;
+}
+
+void Reply::take(char c) {
+  if (done || bad) return;
+  if (++total > 4096) { bad = true; return; }
+  if (c != '\n') { if (line.size() < 100) line += c; return; }      // what we look for is shorter
+  if (line.size() && line.back() == '\r') line.pop_back();
+  if (!code) {
+    if (sscanf(line.c_str(), "HTTP/1.%*1d %3d", &code) != 1 || code < 100) { code = 0; bad = true; }
+  } else if (line.empty()) {
+    done = true;
+  } else {
+    for (char& l : line) l = tolower((unsigned char)l);
+    long n;
+    if (sscanf(line.c_str(), "content-length: %9ld", &n) == 1 && n >= 0) length = n;
+  }
+  line.clear();
 }

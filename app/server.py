@@ -58,6 +58,7 @@ class Wall:
         self.watchers = set()      # preview pages
         self.links = {}            # real walls, by their id
         self.frame = bytes(W * H * 2)
+        self.rest, self.slides = self.frame, []      # for a wall that slides long lines by itself: the picture without them, and [(slide, when it began)]
         self.now = None            # the Screen that is on
         self.held = None           # the one that news pushed aside
         self.line = Line()
@@ -216,10 +217,13 @@ class Wall:
     def well(self):
         return bool(self.drawn) and self.still() < SICK
 
-    def draw(self, key, began, data):
+    def canvas(self, key, began, data):
         c = Canvas()
         scenes.draw(key, c, time.time() - began, data, self.logos)
-        return c.img
+        return c
+
+    def draw(self, *this):
+        return self.canvas(*this).img
 
     async def step(self):
         now, on = time.time(), self.now
@@ -241,7 +245,8 @@ class Wall:
         s = self.now
         t = time.time() - s.came
         this = (s.key, s.began, s.data if s.kind == "sample" else self.fresh(s))
-        img = self.draw(*this)
+        c = self.canvas(*this)
+        img = c.img
         self.last = this
         if self.before and t < 0.45:
             old = self.draw(*self.before)
@@ -255,14 +260,21 @@ class Wall:
             both.paste(img, (0, H - edge))
             img = both
         raw = rgb565(img)
+        lines, rest = ([], img) if old else c.slides()
+        rest, slides = rgb565(rest) if lines else raw, [(l, now - t) for l, t in lines]
         if raw != self.frame:
-            self.frame = raw
+            self.frame, self.rest, self.slides = raw, rest, slides
             await self.send(raw)
+        elif rest != self.rest or not alike(slides, self.slides):
+            self.rest, self.slides = rest, slides
+            self.wake()
 
     def newest(self):
-        """The firmware walls should have: {"version", "sha256", "size"}, or nothing."""
-        d = self.load(os.path.join(DATA, "firmware", "latest.json"), None)
-        return d if d and os.path.exists(os.path.join(DATA, "firmware", "wall.bin")) else None
+        """The firmware walls should have: {"version", "sha256", "size", "file"}, or nothing. What was published by hand goes before what came with the image."""
+        for folder in (DATA, os.path.dirname(os.path.abspath(__file__))):
+            d, file = self.load(os.path.join(folder, "firmware", "latest.json"), None), os.path.join(folder, "firmware", "wall.bin")
+            if d and os.path.exists(file):
+                return {**d, "file": file}
 
     def wake(self):
         for link in self.links.values():
@@ -317,6 +329,11 @@ class Wall:
                 await ws.send_str(text)
             except (ConnectionError, RuntimeError):
                 self.watchers.discard(ws)
+
+
+def alike(a, b):
+    """The same long lines, and going since the same moment, give or take what nobody sees."""
+    return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) < 0.2 for x, y in zip(a, b))
 
 
 STARTS = {"0": "unknown", "1": "power on", "3": "restart", "4": "crash", "5": "stuck", "6": "stuck", "7": "stuck", "9": "POWER TOO LOW"}
@@ -378,6 +395,7 @@ async def wall_link(request):
         raise web.HTTPBadRequest()
     number = lambda k: int(q[k]) if re.fullmatch(r"-?\d{1,9}", q.get(k, "")) else 0
     link = {"version": q.get("v", "")[:20], "signal": number("rssi"), "since": time.time(), "free": number("heap"), "low": 0, "wake": asyncio.Event()}
+    able = q.get("slides") == "1"                       # firmware before 0.3.0 gets every step of a long line as a picture
     starts = [STARTS.get(c, c) for c in re.sub(r"[^0-9a-f]", "", q.get("starts", ""))[:24]]
     print(f"wall {name} connected: version {link['version']}, signal {link['signal']}, {number('heap')} bytes free, starts since last time: {', '.join(starts) or 'none'}", flush=True)
     r = web.StreamResponse(headers={"Content-Type": "application/octet-stream"})
@@ -390,7 +408,7 @@ async def wall_link(request):
     if old:
         old["wake"].set()
     await wall.tell()
-    has, light, offered, told = None, None, None, 0
+    has, light, offered, told, going = None, None, None, 0, []
     try:
         while wall.links.get(name) is link:
             link["wake"].clear()
@@ -406,6 +424,12 @@ async def wall_link(request):
                     offered = new["version"]
                     out += feed.offer(new["version"], new["sha256"], new["size"])
             now = DARK if wall.off() else wall.frame       # the page goes on showing what would be up
+            if able and not wall.off():
+                now = wall.rest
+            slides = wall.slides if able and not wall.off() else []
+            if not alike(slides, going):
+                out += feed.slides([(s, time.time() - began) for s, began in slides])
+                going = slides
             out += feed.picture(has, now)
             has = now
             if out:
@@ -437,9 +461,10 @@ async def alive(request):
 
 @routes.get("/firmware.bin")
 async def firmware(request):
-    if not wall.newest():
+    new = wall.newest()
+    if not new:
         raise web.HTTPNotFound()
-    return web.FileResponse(os.path.join(DATA, "firmware", "wall.bin"))
+    return web.FileResponse(new["file"])
 
 
 @routes.get("/api/status")

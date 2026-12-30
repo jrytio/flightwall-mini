@@ -1,5 +1,6 @@
 """python -m unittest tests.test_firmware   (inside the builder image): the wall's own C++ against the server's side."""
-import hashlib, os, random, struct, subprocess, tempfile, unittest
+import hashlib, os, random, re, ssl, struct, subprocess, tempfile, time, unittest
+from types import SimpleNamespace as Line
 from app import feed
 
 HERE = os.path.dirname(__file__)
@@ -21,9 +22,9 @@ class Firmware(unittest.TestCase):
     def tearDownClass(cls):
         cls.dir.cleanup()
 
-    def stream(self, data, seed=1):
+    def stream(self, data, seed=1, *after):
         out = os.path.join(self.dir.name, "out.raw")
-        r = subprocess.run([self.exe, "stream", out, str(seed)], input=data, capture_output=True)
+        r = subprocess.run([self.exe, "stream", out, str(seed), *map(str, after)], input=data, capture_output=True)
         self.assertEqual(r.stderr, b"")
         if r.returncode:
             return r.returncode, None, None
@@ -32,6 +33,16 @@ class Firmware(unittest.TestCase):
 
     def test_words(self):
         self.assertEqual(subprocess.run([self.exe], capture_output=True).stdout, b"ok\n")
+
+    def test_the_roots_are_whole_and_last(self):
+        """A bad letter in one of them would leave the wall unable to reach any https:// server."""
+        with open(os.path.join(SRC, "src", "roots.h")) as f:
+            pem = "".join(re.findall(r'^  "(.*)\\n"', f.read(), re.M)).replace("-----BEGIN CERTIFICATE-----", "\n-----BEGIN CERTIFICATE-----\n").replace("-----END", "\n-----END").replace("-----END CERTIFICATE-----", "-----END CERTIFICATE-----\n")
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        c.load_verify_locations(cadata=pem)
+        names = {dict(x[0] for x in r["subject"])["commonName"]: ssl.cert_time_to_seconds(r["notAfter"]) for r in c.get_ca_certs()}
+        self.assertEqual(set(names), {"ISRG Root X1", "ISRG Root X2", "Root YR", "Root YE"})
+        self.assertGreater(min(names.values()), time.time() + 2 * 365 * 86400)      # time to bring out a firmware with new ones
 
     def test_pictures_arrive_whole_however_they_are_cut(self):
         rnd = random.Random(4)
@@ -61,6 +72,43 @@ class Firmware(unittest.TestCase):
         rnd = random.Random(9)
         for seed in range(60):
             self.assertIn(self.stream(rnd.randbytes(6000), seed)[0], (0, 3))
+
+    def line(self, rnd, **own):
+        s = Line(**{"x": 38, "y": 40, "w": 90, "h": 11, "way": 211, "color": (176, 184, 196), "back": (0, 0, 0), "wait": 1.6, "speed": 26, **own})
+        s.dots = [[rnd.random() < .5 for _ in range(s.way)] for _ in range(s.h)]
+        s.bits = b"".join(int("".join("01"[d] for d in row).ljust((s.way + 7) // 8 * 8, "0"), 2).to_bytes((s.way + 7) // 8, "big") for row in s.dots)
+        return s
+
+    def with_line(self, picture, s, off):
+        b, two = bytearray(picture), lambda c: struct.pack("<H", feed._565(c))
+        for y in range(s.h):
+            for x in range(s.w):
+                b[at:at + 2] = two(s.color if s.dots[y][(off + x) % s.way] else s.back) if (at := ((s.y + y) * 128 + s.x + x) * 2) >= 0 else b""
+        return bytes(b)
+
+    def test_long_lines_slide_by_themselves(self):
+        rnd = random.Random(5); picture = rnd.randbytes(FRAME)
+        a, b = self.line(rnd), self.line(rnd, x=2, y=20, w=124, h=9, way=160, color=(255, 170, 20), back=(30, 34, 42), speed=13)
+        for ms, going, off, off2 in ((0, 0, 0, 0), (1500, 0, 0, 0), (2620, 0, 26, 13), (1600 + 211 * 1000 // 26 + 5, 0, 0, 105), (1020, 1.6, 26, 13), (0, 1.6 + 5.02, 130, 65)):
+            data = feed.picture(None, bytes(FRAME)) + feed.slides([(a, going), (b, going)]) + feed.picture(bytes(FRAME), picture)
+            code, said, got = self.stream(data, ms, ms)
+            self.assertEqual(code, 0); self.assertEqual(got, self.with_line(self.with_line(picture, a, off), b, off2), (ms, going))
+        # one step at a time: 52 dots in two seconds, no redrawing in between
+        code, said, got = self.stream(feed.slides([(a, 1.6)]) + feed.picture(None, picture), 1, 2010)
+        self.assertEqual(said[0], "52")
+        # when it goes, what it covered is as the server left it
+        blank = bytearray(picture)
+        for y in range(a.h): blank[((a.y + y) * 128 + a.x) * 2:((a.y + y) * 128 + a.x + a.w) * 2] = bytes(a.w * 2)
+        self.assertEqual(self.stream(feed.slides([(a, 3)]) + feed.picture(None, bytes(blank)) + feed.slides([]), 2, 500)[2], bytes(blank))
+
+    def test_lines_that_make_no_sense(self):
+        rnd = random.Random(6); one = lambda **k: feed.slides([(self.line(rnd, **k), 0)])
+        self.assertEqual(self.stream(one(), 1, 10)[0], 0)
+        for bad in (one(x=39), one(y=60), one(w=0), one(h=0), one(way=89), one(speed=26)[:-1], one(h=64, y=0), feed.message("S", b""), feed.message("S", b"\x04"), feed.message("S", b"\x01abc"), feed.message("S", one()[3:-1]), feed.message("S", one()[3:] + b"x")):
+            if len(bad) >= 3 + struct.unpack("<H", bad[1:3])[0]:
+                self.assertEqual(self.stream(bad, 1, 10)[0], 3, bad[:20])
+        for seed in range(60):
+            n = rnd.randrange(1, 400); self.assertIn(self.stream(feed.message("S", bytes([rnd.randrange(4)]) + bytes(rnd.choice((1, 9, 40)) for _ in range(n))), seed, 3000)[0], (0, 3))
 
     def ask(self, question):
         r = subprocess.run([self.exe, "name"], input=question, capture_output=True)

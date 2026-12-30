@@ -15,5 +15,6 @@ void portalRun();                      // call often
 const char* portalCode();              // the network's password, new each time
 Phone portalPhone();
 bool portalFinds(const String& ssid);  // a short look for one network, hidden ones too
+void portalQuiet();                     // stops a search, so the radio is free to join
 bool portalWish(Wish& w);              // true once when somebody pressed Connect
 void portalSay(const char* state, const String& text);  // "busy", "error" or "done"; the page shows it

@@ -1,5 +1,6 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
-import asyncio, datetime, json, os, sqlite3, subprocess, sys, tempfile, time, unittest
+import asyncio, datetime, json, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 from PIL import Image
 from app import samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
@@ -14,7 +15,7 @@ BOS = {"code": "BOS", "city": "Boston", "lat": 42.3643, "lon": -71.0052}
 JFK = {"code": "JFK", "city": "New York", "lat": 40.6398, "lon": -73.7789}
 LHR = {"code": "LHR", "city": "London", "lat": 51.4706, "lon": -0.4619}
 ANN = {"who": "Ann", "number": "DL9", "day": "TODAY", "sort": 0, "part": .5, "from": {"code": "JFK", "city": "New York"}, "to": {"code": "BOS", "city": "Boston"}}      # a followed flight, always there
-RARE = {"why": "Rare plane overhead", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
+RARE = {"why": "Rare plane", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
 
 
 def source(folder, **settings):
@@ -23,6 +24,19 @@ def source(folder, **settings):
 
 
 class Drawing(unittest.TestCase):
+    def test_a_margin_all_around(self):
+        """At the very edge things look cut off, also when they aren't. Only what flashes or runs around the edge goes there."""
+        long = {"type_name": "Boeing 777-300ER Stratotanker", "airline": "A very long name for an airline", "who": "Somebody with a long name", "why": "Something very rare overhead", "number": "UAE231", "alt": 41000, "climb": 900}
+        with tempfile.TemporaryDirectory() as d:
+            for name in samples.NAMES:
+                if name in ("favorite", "setup"):
+                    continue
+                for scene, data in samples.make(name):
+                    for extra in ({}, {k: v for k, v in long.items() if k in data}, {"track": 90, "miles": 88, "bearing": 315}):
+                        for t in range(0, 160, 3):
+                            c = Canvas(); scenes.draw(scene, c, 1.6 + t / 4, {**data, **extra}, Logos(d)); x0, y0, x1, y1 = c.img.getbbox()
+                            self.assertGreaterEqual(min(x0, y0, W - x1, H - y1), scenes.M, (scene, t, extra, (x0, y0, x1, y1)))
+
     def test_every_sample_draws_at_every_moment(self):
         with tempfile.TemporaryDirectory() as d:
             for name in samples.NAMES:
@@ -31,6 +45,27 @@ class Drawing(unittest.TestCase):
                         c = Canvas(); scenes.draw(scene, c, t, data, Logos(d))
                         self.assertEqual(c.img.size, (W, H))
                     self.assertTrue(c.img.getbbox(), name)
+
+    def test_a_wall_that_slides_long_lines_itself_shows_the_same(self):
+        """The picture without the long lines, with the lines put back where they are at that moment, is the picture the page and older walls get."""
+        many = 0
+        with tempfile.TemporaryDirectory() as d:
+            for name in samples.NAMES:
+                for scene, data in samples.make(name):
+                    data = {"now": 1798049400, **data, **({"type_name": "Boeing 787-9 Dreamliner of the longest kind"} if "type_name" in data else {})}
+                    for t in [i / 7 for i in range(1, 90)]:
+                        c = Canvas(); scenes.draw(scene, c, t, data, Logos(d)); lines, rest = c.slides(); rest = rest.copy(); many += len(lines)
+                        for s, going in lines:
+                            ring = Image.frombytes("1", (s.way, s.h), s.bits); off = int(max(0, going % (s.wait + s.way / s.speed) - s.wait) * s.speed)
+                            for x in range(s.w):
+                                rest.paste(s.color, (s.x + x, s.y), ring.crop(((off + x) % s.way, 0, (off + x) % s.way + 1, s.h)))
+                        self.assertEqual(rest.tobytes(), c.img.tobytes(), (name, t))
+        self.assertGreater(many, 500)
+
+    def test_a_line_that_something_covers_stays_in_the_picture(self):
+        c = Canvas(); c.scroll(2, 40, 60, "A line that is much too long for its place", "helvR08", (255, 255, 255), 0); self.assertEqual(len(c.slides()[0]), 1)
+        c.d.point((20, 36), fill=(9, 9, 9)); self.assertEqual((c.slides()[0], c.slides()[1]), ([], c.img))
+        c = Canvas(); c.d.point((20, 36), fill=(9, 9, 9)); c.scroll(2, 40, 60, "A line that is much too long for its place", "helvR08", (255, 255, 255), 0); self.assertEqual(c.slides()[0], [])
 
     def test_odd_data(self):
         with tempfile.TemporaryDirectory() as d:
@@ -47,24 +82,39 @@ class Drawing(unittest.TestCase):
                 c, said = Canvas(), []; real, roll = c.text, c.scroll
                 c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
                 c.scroll = lambda x, y, room, text, *a, **k: said.append(text) or roll(x, y, room, text, *a, **k)
-                scenes.draw(scene, c, 6, {"why": "Rare plane overhead", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
+                scenes.draw(scene, c, 6, {"why": "Rare plane", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
                 self.assertFalse([s for s in said if d["reg"] and d["reg"] in s or d.get("callsign") in ("N3VV", "CGYGU") and d["callsign"] in s], (scene, said))
                 self.assertTrue(scene == "rare" or want in said, (scene, said))
 
-    def test_the_arrow_shows_the_way_it_flies(self):
-        for track, word, tip in ((0, "N", (6, 53)), (34, "NE", (10, 53)), (90, "E", (10, 57)), (135, "SE", (10, 61)), (180, "S", (6, 61)), (225, "SW", (2, 61)), (270, "W", (2, 57)), (315, "NW", (2, 53)), (350, "N", (6, 53)), (359.9, "N", (6, 53))):
+    def test_firmware_from_the_data_folder_goes_before_the_one_in_the_image(self):
+        with tempfile.TemporaryDirectory() as data, tempfile.TemporaryDirectory() as app:
+            def put(folder, version, *files):
+                os.makedirs(os.path.join(folder, "firmware"), exist_ok=True)
+                for f in files:
+                    with open(os.path.join(folder, "firmware", f), "w") as out:
+                        json.dump({"version": version, "sha256": "0" * 64, "size": 1}, out)
+            with mock.patch.object(server, "DATA", data), mock.patch.object(server, "__file__", os.path.join(app, "server.py")):
+                newest = lambda: server.Wall.newest(server.Wall)
+                self.assertIsNone(newest())
+                put(app, "1", "latest.json", "wall.bin"); self.assertEqual((newest()["version"], newest()["file"]), ("1", os.path.join(app, "firmware", "wall.bin")))
+                put(data, "2", "latest.json"); self.assertEqual(newest()["version"], "1")     # its firmware is missing
+                put(data, "2", "wall.bin"); self.assertEqual((newest()["version"], newest()["file"]), ("2", os.path.join(data, "firmware", "wall.bin")))
+
+    def test_the_last_line_says_where_it_is(self):
+        for d, want in (({"bearing": 315, "miles": 14.2}, ["NW - 14mi"]), ({"bearing": 0, "miles": 1}, ["N - 1mi"]), ({"bearing": 359.9, "miles": 120.6}, ["N - 121mi"]), ({"bearing": 90, "miles": .3}, ["Overhead"]), ({"track": 180}, [])):
             c, said = Canvas(), []; real = c.text; c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
-            scenes._flies(c, 61, {"track": track, "alt": 38000}); self.assertEqual(said, ["Flying " + word, "38,000 ft"])
-            ink = [(x, y) for x in range(12) for y in range(50, 64) if c.img.getpixel((x, y)) == scenes.AMBER]
-            self.assertIn(tip, ink); back = (12 - tip[0], 114 - tip[1]); near = lambda p: sum(abs(x - p[0]) < 3 and abs(y - p[1]) < 3 for x, y in ink); self.assertGreater(near(tip), near(back), track)
+            scenes._flies(c, 61, {"track": 180, "alt": 38000, **d}); self.assertEqual(said, want + ["FL380"])
+
+    def test_heights_the_way_controllers_say_them(self):
+        self.assertEqual([scenes.height(f) for f in (0, 900, 17900, 18000, 24300, 30000, 45000)], ["0 ft", "900 ft", "17,900 ft", "FL180", "FL243", "FL300", "FL450"])
 
     def test_the_last_line_never_runs_together(self):
         for x, right in ((2, W - 1), (5, W - 5)):
-            for track in range(0, 360, 45):
+            for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, 200)] + [(0, .2)]:
                 for alt in (900, 9400, 38000, 45000):
-                    c = Canvas(); scenes._flies(c, 61, {"alt": alt, "track": track, "climb": -900}, scenes.SKY, x, right)
+                    c = Canvas(); scenes._flies(c, 61, {"alt": alt, "bearing": bearing, "miles": miles, "climb": -900}, scenes.SKY, x, right)
                     at = lambda ink: [i for i in range(W) if any(c.img.getpixel((i, y)) == ink for y in range(48, H))]
-                    self.assertGreaterEqual(min(at(scenes.SOFT) + at(scenes.AMBER)) - max(at(scenes.SKY)), 3, (x, track, alt))
+                    self.assertGreaterEqual(min(at(scenes.SOFT) + at(scenes.AMBER)) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
     def test_where_to_look(self):
         self.assertEqual([scenes._look(d) for d in ({"bearing": 180, "miles": 2.2}, {"bearing": 10, "miles": 0.3}, {})], ["Look S, 2 mi away", "Right above you", None])
@@ -539,6 +589,33 @@ class InTurn(unittest.TestCase):
                     s = await (await save({"off": False, "off_from": "25:00", "off_to": "6:00"})).json(); self.assertEqual([s["settings"][k] for k in ("off", "off_from", "off_to")], [False, "00:00", "23:59"])
                     self.assertEqual(await look(), (40, b"\x55" * 16384))
                     s = await (await save({"off": True, "off_from": "11:30", "off_to": "13:00"})).json(); self.assertTrue(s["off"]); self.assertEqual(json.load(open(d + "/settings.json"))["off_from"], "11:30")
+                server.wall = old
+            asyncio.run(run())
+
+    def test_a_long_line_goes_to_the_wall_once(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d, order=["overhead"], show={"airport": False}, stay=60)
+            w.clock = time.time(); w.state.planes = [{"hex": "a", "miles": 1, "bearing": 1, "type_name": "Boeing 787-9 Dreamliner of the longest kind", "callsign": "X1"}]
+            async def run():
+                old, server.wall = server.wall, w
+                app = server.web.Application(middlewares=[server.guard]); app.add_routes(server.routes)
+                async with TestClient(TestServer(app)) as c:
+                    async def listen(query, seconds):
+                        got = {"F": 0, "S": []}
+                        async with c.get("/wall?id=" + query) as r:
+                            async def read():
+                                while True:
+                                    k, n = struct.unpack("<cH", await r.content.readexactly(3)); b = await r.content.readexactly(n)
+                                    if k == b"F": got["F"] += 1
+                                    if k == b"S": got["S"].append(b)
+                            try: await asyncio.wait_for(read(), seconds)
+                            except asyncio.TimeoutError: pass
+                        return got
+                    began, real = w.clock, time.monotonic(); time.time = lambda: began + time.monotonic() - real
+                    loop = asyncio.create_task(w.run()); await asyncio.sleep(2.3)      # past the change of screens and the moment it stands still
+                    new, before = await asyncio.gather(listen("new&slides=1", 2.5), listen("old", 2.5)); loop.cancel()
+                    self.assertEqual((len(new["S"]), before["S"]), (1, [])); self.assertEqual(new["S"][0][0], 1); self.assertLess(new["F"], 4); self.assertGreater(before["F"], 15)
                 server.wall = old
             asyncio.run(run())
 
