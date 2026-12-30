@@ -707,6 +707,15 @@ class InTurn(unittest.TestCase):
         for d in ({"why": "First one ever here", "type_name": "A very long aircraft name that never ends at all"}, {"why": "W" * 40, "type_name": None, "bearing": None}, {"squawk": "7700", "why": "Emergency"}):      # whatever it is called
             for t in (.1, .5, 3.1, 3.3): scenes.draw("rare", Canvas(), t, {**plane, "arrives": "flash", **d}, w.logos)
 
+    def test_an_alert_that_comes_back_does_not_flash_again(self):
+        plane = {**samples.make("overhead")[0][1], "hex": "a1", "favorite": "A380"}
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d); w.state.planes[:] = [plane]; seen = []; draw = w.canvas
+            w.state.alert("rare", {**plane, "why": "Rare plane"}, 15); go(13); began = w.now.began
+            w.state.alert("favorite", plane, 5); self.assertEqual([x[0] for x in go(5)], ["favorite"])
+            w.canvas = lambda key, began, data: seen.append((key, w.clock - began)) or draw(key, began, data)
+            self.assertEqual(go(4), [("rare", "a1", "n", 4)]); self.assertGreaterEqual(min(t for k, t in seen if k == "rare"), 12.9)
+
     def test_the_wall_is_told_how_to_change(self):
         from aiohttp.test_utils import TestClient, TestServer
         plane = {**samples.make("overhead")[0][1], "hex": "a1"}; other = {**samples.make("overhead")[1][1], "hex": "b2"}

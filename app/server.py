@@ -164,7 +164,7 @@ class Wall:
             id = d.get("hex") or d.get("id") or ""
             if scene in ("new_plane", "coming", "favorite"):
                 self.line.shown({"new_plane": "overhead", "favorite": "overhead"}.get(scene, scene), id)
-            return Screen(scene, id, d, seconds, "news")
+            return Screen(scene, id, d, seconds, "news", d.get("been", 0))
         held, self.held = self.held, None
         if held and self.valid(held):
             return held
@@ -177,7 +177,7 @@ class Wall:
         if s.kind == "live" and s.key != "blank":
             self.held = rest
         elif s.kind == "news":
-            self.state.alerts.append((s.key, s.data, rest.seconds, now))
+            self.state.alerts.append((s.key, {**s.data, "been": rest.began}, rest.seconds, now))      # it goes on from there, and doesn't flash again
 
     def settled(self):
         """The settings changed: what is on may have been switched off, or stay shorter now."""
