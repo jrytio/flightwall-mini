@@ -125,7 +125,7 @@ class Canvas:
         self.d = ImageDraw.Draw(self.img)
         self.moving = False   # a scene sets this when it wants to be drawn again right away
         self.clock = True     # a scene without room for the time in the corner clears this
-        self.corner, self.inset = (0, 0, 0), 0      # what is behind the clock in the upper right, and how far it keeps from the edge
+        self.corner, self.inset = (0, 0, 0), (0, 0)      # what is behind the clock in the upper right, and how much further in and down it goes
 
     def text(self, x, y, text, name=SMALL, color=WHITE, anchor="l", room=None):
         """One line of text; y is the baseline. Gives back its width."""
@@ -191,9 +191,9 @@ class Canvas:
         for ex, ey in ((-dx, 0), (0, -dy)) if dx and dy else ((-dx - dy, -dy - dx), (-dx + dy, -dy + dx)):
             self.d.line((tip, (tip[0] + ex * (r if dx and dy else r - 1), tip[1] + ey * (r if dx and dy else r - 1))), fill=color)
 
-    def frame(self, color, n=1):
-        for i in range(n):
-            self.d.rectangle((i, i, W - 1 - i, H - 1 - i), outline=color)
+    def frame(self, i, color):
+        """A line all around, i pixels from the edge."""
+        self.d.rectangle((i, i, W - 1 - i, H - 1 - i), outline=color)
 
 
 def sprite(rows, color, more=None):

@@ -14,7 +14,7 @@ BOS = {"code": "BOS", "city": "Boston", "lat": 42.3643, "lon": -71.0052}
 JFK = {"code": "JFK", "city": "New York", "lat": 40.6398, "lon": -73.7789}
 LHR = {"code": "LHR", "city": "London", "lat": 51.4706, "lon": -0.4619}
 ANN = {"who": "Ann", "number": "DL9", "day": "TODAY", "sort": 0, "part": .5, "from": {"code": "JFK", "city": "New York"}, "to": {"code": "BOS", "city": "Boston"}}      # a followed flight, always there
-RARE = {"why": "Rare plane overhead", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
+RARE = {"why": "Rare plane", "type_name": "Airbus A380", "miles": 2, "bearing": 10}
 
 
 def source(folder, **settings):
@@ -23,6 +23,19 @@ def source(folder, **settings):
 
 
 class Drawing(unittest.TestCase):
+    def test_a_margin_all_around(self):
+        """At the very edge things look cut off, also when they aren't. Only what flashes or runs around the edge goes there."""
+        long = {"type_name": "Boeing 777-300ER Stratotanker", "airline": "A very long name for an airline", "who": "Somebody with a long name", "why": "Something very rare overhead", "number": "UAE231", "alt": 41000, "climb": 900}
+        with tempfile.TemporaryDirectory() as d:
+            for name in samples.NAMES:
+                if name in ("favorite", "setup"):
+                    continue
+                for scene, data in samples.make(name):
+                    for extra in ({}, {k: v for k, v in long.items() if k in data}, {"track": 90, "miles": 88, "bearing": 315}):
+                        for t in range(0, 160, 3):
+                            c = Canvas(); scenes.draw(scene, c, 1.6 + t / 4, {**data, **extra}, Logos(d)); x0, y0, x1, y1 = c.img.getbbox()
+                            self.assertGreaterEqual(min(x0, y0, W - x1, H - y1), scenes.M, (scene, t, extra, (x0, y0, x1, y1)))
+
     def test_every_sample_draws_at_every_moment(self):
         with tempfile.TemporaryDirectory() as d:
             for name in samples.NAMES:
@@ -68,7 +81,7 @@ class Drawing(unittest.TestCase):
                 c, said = Canvas(), []; real, roll = c.text, c.scroll
                 c.text = lambda x, y, text, *a, **k: said.append(text) or real(x, y, text, *a, **k)
                 c.scroll = lambda x, y, room, text, *a, **k: said.append(text) or roll(x, y, room, text, *a, **k)
-                scenes.draw(scene, c, 6, {"why": "Rare plane overhead", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
+                scenes.draw(scene, c, 6, {"why": "Rare plane", "type_name": "Cessna 172", "alt": 2400, "miles": 1, **d}, None)
                 self.assertFalse([s for s in said if d["reg"] and d["reg"] in s or d.get("callsign") in ("N3VV", "CGYGU") and d["callsign"] in s], (scene, said))
                 self.assertTrue(scene == "rare" or want in said, (scene, said))
 
