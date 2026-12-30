@@ -13,11 +13,11 @@ def make(name, code="BOS"):
     now = time.time()
     up = {"track": 225, "bearing": 315, "miles": 3.2, "alt": 36000, "speed": 540, "climb": 0}
     if name == "overhead":
-        return [("overhead", {**up, "airline": "British Airways", "logo": "airline:BAW", "number": "BA117", "type_name": "Boeing 777-200", "from": LHR, "to": JFK}),
-                ("overhead", {**up, "airline": "Delta Air Lines", "logo": "airline:DAL", "number": "DL2", "type_name": "Boeing 767-400", "from": LHR, "to": BOS, "alt": 24300, "climb": -1400, "bearing": 60, "miles": 5.1}),
+        return [("overhead", {**up, "airline": "British Airways", "logo": "airline:BAW", "number": "BA117", "type_name": "B777-200", "from": LHR, "to": JFK}),
+                ("overhead", {**up, "airline": "Delta Air Lines", "logo": "airline:DAL", "number": "DL2", "type_name": "B767-400", "from": LHR, "to": BOS, "alt": 24300, "climb": -1400, "bearing": 60, "miles": 5.1}),
                 ("overhead", {**up, "track": 30, "number": "N20689", "reg": "N20689", "type_name": "Cessna 172", "alt": 2400, "speed": 104, "bearing": 170, "miles": 1.4, "climb": 400})]
     if name in ("coming", "favorite"):
-        return [(name, {**up, "favorite": "A380", "airline": "Emirates", "logo": "airline:UAE", "number": "UAE231", "type_name": "Airbus A380", "from": LHR, "to": JFK, "track": 30, "bearing": 180, "miles": 118, "now": now, "coming": now + 480,
+        return [(name, {**up, "favorite": "A380", "airline": "Emirates", "logo": "airline:UAE", "number": "UAE231", "type_name": "A380", "from": LHR, "to": JFK, "track": 30, "bearing": 180, "miles": 118, "now": now, "coming": now + 480,
                             "nearest": {"at": now + 720, "miles": 14, "bearing": 90}})]
     if name == "new_plane":
         return [("new_plane", make("overhead")[0][1])]
@@ -25,10 +25,10 @@ def make(name, code="BOS"):
         return [("friend_overhead", {**up, "who": "Sarah", "logo": "airline:DAL", "number": "DL225", "from": CDG, "to": BOS})]
     if name == "rare":
         return [("rare", {**up, "why": "Military overhead", "military": True, "type_name": "KC-135 Stratotanker", "callsign": "RCH285", "owner": "US Air Force"}),
-                ("rare", {**up, "why": "First one ever here", "type_name": "Airbus A380", "logo": "airline:BAW", "airline": "British Airways", "number": "BA213", "from": LHR, "to": BOS})]
+                ("rare", {**up, "why": "First one ever here", "type_name": "A380", "logo": "airline:BAW", "airline": "British Airways", "number": "BA213", "from": LHR, "to": BOS})]
     if name == "tracked":
-        return [("tracked", {"who": "Sarah", "logo": "airline:DAL", "number": "DL225", "type_name": "Airbus A330-900", "from": CDG, "to": BOS, "part": 0.62, "lands": now + 9900, "alt": 38000, "speed": 521, "now": now, "late": 24}),
-                ("tracked", {"who": "Mom & Dad", "logo": "airline:JBU", "number": "B6419", "type_name": "Airbus A220", "from": BOS, "to": DCA, "departs": now + 11400, "gate": "C21", "now": now})]
+        return [("tracked", {"who": "Sarah", "logo": "airline:DAL", "number": "DL225", "type_name": "A330-900", "from": CDG, "to": BOS, "part": 0.62, "lands": now + 9900, "alt": 38000, "speed": 521, "now": now, "late": 24}),
+                ("tracked", {"who": "Mom & Dad", "logo": "airline:JBU", "number": "B6419", "type_name": "A220", "from": BOS, "to": DCA, "departs": now + 11400, "gate": "C21", "now": now})]
     if name == "airport":
         row = lambda title, flight, when, status, **k: {"title": title, "flight": flight, "when": when, "status": status, **k}
         return [("airport", {"now": now, "side": "in", "code": code, "rows": [row("Philadelphia", "AA5918", "12:31P", "LANDED"), row("New York", "DL5399", "1:11P", "LANDED"), row("Baltimore", "WN3597", "2:04P", "LANDED"),
