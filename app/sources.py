@@ -4,9 +4,11 @@ import asyncio
 import datetime
 import json
 import os
+import random
 import re
 import sqlite3
 import time
+from email.utils import parsedate_to_datetime
 
 import aiohttp
 
@@ -20,7 +22,12 @@ ADSB = "https://opendata.adsb.fi/api"   # one request a second, personal use, wa
 ROUTES = "https://api.adsbdb.com/v0"
 LEGS = "https://vrs-standing-data.adsb.lol/routes"
 WIDE = 60                                  # seconds between two looks at the whole radius
+KEEP = 180                                 # seconds we go on with the last look when there is no newer one: where the planes should be by now
 LOOKUPS = 8                                # new flights we ask the route of at one look; the others are asked at the next
+
+
+class Waiting(Exception):
+    """The radar said no a moment ago. Nobody asks it anything until it has had its rest."""
 
 
 class State:
@@ -89,10 +96,13 @@ class Sources:
         self.over = None         # planes over the house at the last look
         self.wide = (0, [])      # the last look at the whole radius: when, and what was there
         self.asked_wide = 0
+        self.near = (0, [])      # the last look of any kind: when, and what was there
+        self.reach = (0, 0)      # how far those two looks went
         self.since = {}          # hex -> when it passed the filters first, and last
         self.unsure = {}         # flights we could not look up -> when to try again
         self.expected = {}       # neat planes that will come into view: hex -> (how many looks in a row, when)
         self.radar_line, self.radar_last = asyncio.Lock(), 0
+        self.radar_no, self.radar_rest, self.radar_said = 0, 0, ""      # how many times in a row it said no, until when we leave it alone, and what it said
         self.airport = Airport(self)
         state.weather = self.read("weather.json", {})
 
@@ -129,8 +139,13 @@ class Sources:
             return True
         except Exception as e:
             # the kind of error only: messages can hold addresses with keys in them
-            self.state.health[name] = {"ok": False, "at": time.time(), "note": f"HTTP {e.status}" if isinstance(e, aiohttp.ClientResponseError) else type(e).__name__}
+            self.state.health[name] = {"ok": False, "at": time.time(), "note": self.trouble(e)}
             return False
+
+    def trouble(self, e):
+        said = f"HTTP {e.status}" if isinstance(e, aiohttp.ClientResponseError) else self.radar_said if isinstance(e, Waiting) else type(e).__name__
+        rest = self.radar_rest - time.monotonic()
+        return f"{said}, asking again in {rest:.0f} s" if isinstance(e, Waiting) and rest > 0 else said
 
     async def keep_doing(self, name, job, every):
         failed = 0
@@ -144,15 +159,15 @@ class Sources:
                 failed = 0
             else:
                 failed += 1
-                if failed > 2 and name == "planes":
-                    self.state.planes = []      # old positions are worse than none
-            await asyncio.sleep(self.pause(every, failed))
+            # the planes move on also while the radar has its rest: radar() sees to it that it isn't asked. And never in step
+            # with another wall behind the same address, or both ask in the same second, time after time
+            await asyncio.sleep(every + 2 * random.random() if name == "planes" else self.pause(every, failed))
 
     def rest(self):
         """The wall is off: nobody is asked anything. Afterwards it is like after a start: what is old by then is gone, and
         what is there already isn't news."""
         self.state.planes = []
-        self.wide, self.asked_wide, self.expected, self.since = (0, []), 0, {}, {}
+        self.wide, self.near, self.asked_wide, self.expected, self.since = (0, []), (0, []), 0, {}, {}
         self.over = None
         self.airport.craft = {}
 
@@ -167,13 +182,44 @@ class Sources:
             return await r.json(content_type=None)
 
     async def radar(self, path):
-        """The public radar answers one question a second: ours queue up."""
+        """The public radar answers one question a second for everybody behind one address: ours queue up. When it says no
+        we leave it alone, longer every time and at least as long as it asks for: a refused question counts too."""
+        if self.cfg.get("planes_from"):
+            what = path.split("/")[-1]      # a plane somebody follows: only when it is in what the other wall sees
+            return {"ac": [a for a in self.near[1] + self.wide[1] if what in ((a.get("flight") or "").strip(), a.get("r"))][:1]}
         async with self.radar_line:
+            if time.monotonic() < self.radar_rest:
+                raise Waiting
             await asyncio.sleep(max(0, self.radar_last + 1.3 - time.monotonic()))
             try:
-                return await self.get(f"{ADSB}/{path}")
+                answer = await self.get(f"{ADSB}/{path}")
+                self.radar_no = 0
+                return answer
+            except Exception as e:
+                if getattr(e, "status", None) not in (400, 404):      # those are about this one question
+                    self.radar_no, self.radar_said = self.radar_no + 1, self.trouble(e)
+                    self.radar_rest = time.monotonic() + max(self.retry_after(e), min(600, 10 * 2 ** min(self.radar_no - 1, 9))) + 5 * random.random()
+                raise
             finally:
                 self.radar_last = time.monotonic()
+
+    @staticmethod
+    def retry_after(e):
+        """How many seconds a service wants to be left alone: it says a number or a date. An hour at most."""
+        said = (getattr(e, "headers", None) or {}).get("Retry-After") or ""
+        try:
+            wait = int(said) if said.isdigit() else parsedate_to_datetime(said).timestamp() - time.time()
+        except (TypeError, ValueError):
+            return 0
+        return max(0, min(3600, wait))
+
+    def looks(self):
+        """What we saw last, for a wall that is being worked on: it uses this instead of asking the radar as well."""
+        return {"at": self.near[0], "ac": self.near[1], "wide": self.wide, "reach": self.reach}
+
+    async def borrow(self):
+        x = await self.get(self.cfg["planes_from"].rstrip("/") + "/api/radar")
+        self.near, self.wide, self.reach = (x["at"], x["ac"]), tuple(x["wide"]), tuple(x["reach"])
 
     async def logo(self, key, url, **kw):
         """Fetch a logo once. Gives back its key when there is one."""
@@ -254,16 +300,31 @@ class Sources:
         if self.airport.here["code"] == ap["code"]:
             close = max(close, 35)
         ask = lambda dist: self.radar(f"v3/lat/{ap['lat']}/lon/{ap['lon']}/dist/{dist}")
-        now = time.time()
-        if far > close and now - self.asked_wide > WIDE:
-            # the wide look is a big answer, and planes far away can wait a minute. When it fails, the close look still gets its turn
-            self.asked_wide = now
-            found = (await ask(far)).get("ac") or []
-            self.wide = (now, found)
-        else:
-            found = (await ask(close)).get("ac") or []
-        if self.airport.here["code"] == ap["code"]:
-            self.airport.watch(found)
+        now, trouble = time.time(), None
+        try:
+            if self.cfg.get("planes_from"):
+                await self.borrow()
+                close, far = self.reach
+            elif far > close and now - self.asked_wide > WIDE:
+                # the wide look is a big answer, and planes far away can wait a minute. When it fails, the close look still gets its turn
+                self.asked_wide = now
+                self.near = self.wide = (now, (await ask(far)).get("ac") or [])
+            else:
+                self.near = (now, (await ask(close)).get("ac") or [])
+            self.reach = (close, far)
+        except Exception as e:
+            trouble = e
+        old = max(0, now - self.near[0])
+        if old > KEEP:
+            self.state.planes = []      # old positions are worse than none
+            raise trouble or TimeoutError
+        found = self.near[1]
+        if self.airport.here["code"] == ap["code"] and not trouble:
+            self.airport.watch(found, self.near[0])
+        if old > 1:
+            # where they should be by now, without those that were about to land
+            low = lambda a: isinstance(a.get("alt_baro"), (int, float)) and a["alt_baro"] < 4000 and (a.get("baro_rate") or a.get("geom_rate") or 0) < -200
+            found = [self.later(a, old) for a in found if not (trouble and low(a))]
         here = {a["hex"] for a in found}
         aged = now - self.wide[0]
         if 0 < aged < 3 * WIDE and far > close:
@@ -312,11 +373,13 @@ class Sources:
                 p.update(x)
             if p["neat"] or p["favorite"]:
                 self.plan(p, home, now)
-            new_type = away <= set_["see"] and self.store.saw(p)      # the log is of what came close, whatever the filters let through
+            new_type = away <= set_["see"] and not trouble and self.store.saw(p)      # the log is of what came close, whatever the filters let through
             p["told"] = self.notice(p, new_type)
         self.expected = {h: x for h, x in self.expected.items() if now - x[1] < 180}
         self.state.planes = out
         self.newcomers()
+        if trouble:
+            raise trouble       # the page tells about it, the wall goes on
         n, rare = self.store.counts(), sum(bool(p["neat"]) for p in out)
         return f"{len(out)} pass the filters now, {rare} of them neat. {n['today']} came close today"
 

@@ -472,6 +472,14 @@ async def status(request):
     return web.json_response(wall.status())
 
 
+@routes.get("/api/radar")
+async def radar(request):
+    """The last look at the sky, for a copy of this wall that is being worked on (`planes_from` in its config.json)."""
+    r = web.json_response(wall.src.looks())
+    r.enable_compression()
+    return r
+
+
 @routes.get("/ws")
 async def ws(request):
     origin = request.headers.get("Origin")

@@ -1,6 +1,7 @@
 """python -m unittest tests.test_wall   (inside the image, no network needed)"""
 import asyncio, datetime, json, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
+import aiohttp
 from PIL import Image
 from app import samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
@@ -445,6 +446,59 @@ class AtTheAirport(unittest.TestCase):
             s.get = get
             async def both(): await asyncio.gather(s.radar("a"), s.radar("b"))
             asyncio.run(both()); self.assertGreater(times[1] - times[0], 1.2)
+
+    def test_the_radar_gets_its_rest_when_it_says_no(self):
+        def no(status, **headers): return aiohttp.ClientResponseError(None, (), status=status, headers=headers)
+        soon = lambda sec: time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime(time.time() + sec))
+        for headers, least, most in (({}, 0, 0), ({"Retry-After": "40"}, 40, 40), ({"Retry-After": soon(90)}, 88, 91), ({"Retry-After": "99999"}, 3600, 3600), ({"Retry-After": "soon"}, 0, 0), ({"Retry-After": "-5"}, 0, 0)):
+            self.assertTrue(least <= Sources.retry_after(no(429, **headers)) <= most, headers)
+        self.assertEqual(Sources.retry_after(TimeoutError()), 0)
+        with tempfile.TemporaryDirectory() as d:
+            s, asked, says = source(d), [], [None]
+            async def get(url, **k):
+                asked.append(url)
+                if says[0]: raise says[0]
+                return {}
+            s.get = get
+            def ask():
+                s.radar_last = -9
+                try: asyncio.run(s.radar("x")); return "ok"
+                except Exception as e: return s.trouble(e)
+            rests = []
+            for says[0] in [no(429)] * 8:
+                n = len(asked); self.assertEqual(ask(), "HTTP 429"); self.assertRegex(ask(), r"^HTTP 429, asking again in \d+ s$"); self.assertEqual(len(asked), n + 1)      # the second time nobody was asked
+                rests.append(s.radar_rest - time.monotonic()); s.radar_rest = 0
+            self.assertTrue(all(least - 1 <= r <= least + 5 for r, least in zip(rests, (10, 20, 40, 80, 160, 320, 600, 600))), rests)
+            says[0] = no(429, **{"Retry-After": "300"}); s.radar_no = 0; ask(); self.assertTrue(299 <= s.radar_rest - time.monotonic() <= 305)
+            s.radar_rest = 0; says[0] = None; self.assertEqual((ask(), s.radar_no), ("ok", 0))
+            says[0] = no(404); self.assertEqual((ask(), ask(), s.radar_no), ("HTTP 404", "HTTP 404", 0))      # that plane isn't known: no reason to stop asking about others
+
+    def test_the_planes_fly_on_while_the_radar_says_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            s, now, real = source(d, radius=20), [time.time()], time.time; self.addCleanup(setattr, time, "time", real); time.time = lambda: now[0]
+            sky = {"ac": [{"hex": "a", "t": "B738", "alt_baro": 30000, "lat": 42.40, "lon": -70.97, "gs": 400, "track": 0}, {"hex": "b", "t": "B738", "alt_baro": 1500, "baro_rate": -700, "lat": 42.37, "lon": -71.0, "gs": 140, "track": 180}]}
+            async def fine(path): return sky
+            async def busy(path): raise aiohttp.ClientResponseError(None, (), status=429)
+            s.radar = fine; asyncio.run(s.do("planes", s.sky)); far = lambda: {p["hex"]: p["miles"] for p in s.state.planes}
+            first, seen = far(), s.store.counts()["today"]; self.assertEqual((set(first), s.state.health["planes"]["ok"]), ({"a", "b"}, True))
+            s.radar = busy; now[0] += 60; self.assertFalse(asyncio.run(s.do("planes", s.sky)))
+            self.assertAlmostEqual(far()["a"] - first["a"], 400 * 1.15078 / 60, delta=.1); self.assertEqual((set(far()), s.state.health["planes"]["note"], s.store.counts()["today"]), ({"a"}, "HTTP 429", seen))      # the one that was landing isn't kept in the air
+            now[0] += 130; asyncio.run(s.do("planes", s.sky)); self.assertEqual(far(), {})
+            s.radar = fine; self.assertTrue(asyncio.run(s.do("planes", s.sky))); self.assertEqual(set(far()), {"a", "b"})
+
+    def test_a_copy_borrows_the_planes_and_asks_nobody(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as e:
+            real, copy, asked = source(d, radius=150, near=200), source(e, radius=150, near=200), []
+            plane = lambda h, lat, **k: {"hex": h, "t": "B738", "flight": h.upper() + "1 ", "alt_baro": 30000, "lat": lat, "lon": -70.97, "gs": 400, "track": 90, **k}
+            async def radar(path): return {"ac": [plane("a", 42.4)] if real.wide[0] else [plane("a", 42.4), plane("far", 43.9)]}
+            async def get(url, **k): asked.append(url); return json.loads(json.dumps(real.looks()))
+            real.radar, copy.get, copy.cfg["planes_from"] = radar, get, "https://wall.example.com/"
+            for _ in range(2): asyncio.run(real.sky()); asyncio.run(copy.sky())
+            self.assertEqual(sorted(p["hex"] for p in real.state.planes), ["a", "far"]); self.assertEqual([p["hex"] for p in copy.state.planes], [p["hex"] for p in real.state.planes])
+            self.assertEqual(set(asked), {"https://wall.example.com/api/radar"})
+            self.assertEqual([len(asyncio.run(copy.radar("v2/callsign/" + c))["ac"]) for c in ("FAR1", "XXX9")], [1, 0]); self.assertEqual(len(asked), 2)
+            self.assertNotIn("42.37", json.dumps({**real.looks(), "ac": [], "wide": []}))
+            real.near = (time.time() - 999, []); self.assertFalse(asyncio.run(copy.do("planes", copy.sky))); self.assertEqual(copy.state.planes, [])      # the wall is off: nothing to borrow
 
     def test_the_number_on_the_ticket(self):
         f = lambda call, iata, *sold: airport.ticket({"ident_icao": call, "ident_iata": iata, "operator_icao": call[:3], "codeshares_iata": list(sold)})
