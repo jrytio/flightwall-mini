@@ -40,7 +40,6 @@ def rimmed(c, x, y, text, name, color):
 
 
 FLAPS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-COLORS = [(200, 40, 40), (30, 90, 200), (20, 140, 70), YELLOW]      # old boards had flaps in one color too
 
 
 @lru_cache(maxsize=256)
@@ -60,12 +59,9 @@ def _row(c, t, text, y, k, color, seed, start):
     for i, ch in enumerate(text):
         x, dice = left + i * step, random.Random(seed * 1000 + i * 50 + int(t * 12))
         turning = t < start + i / n * 1.1 + (seed * 7 + i * 5) % 6 * 0.05
-        back = TILE
         if turning:
             ch = dice.choice(FLAPS)
-            if dice.random() < 0.22:
-                ch, back = " ", dice.choice(COLORS)
-        c.d.rectangle((x, y, x + wide - 2, y + high - 1), fill=back)
+        c.d.rectangle((x, y, x + wide - 2, y + high - 1), fill=TILE)
         if ch != " ":
             c.img.paste(color, (x, y + 1), _letter(ch, k))
         if k > 1 or turning:
