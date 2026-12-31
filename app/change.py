@@ -3,7 +3,13 @@ from PIL import Image
 
 STYLES = ["fade", "cross", "dissolve", "cut"]           # what the page offers
 ALERTS = ["favorite", "rare", "friend_overhead"]
-ARRIVES = ["flash", "push", "calm"]                    # how each of those comes in: the whole wall flashes first, it pushes the old screen away, or like any other
+CHEERS = ["confetti", "fireworks", "rainbow", "banner", "balloons", "lights"]      # a few seconds of party first, see cheer.py
+ARRIVES = ["flash", "push", "calm", *CHEERS, "surprise"]     # how each of those comes in: the whole wall flashes first, it pushes the old screen away, like any other, or cheerfully, or with another of those each time
+
+
+def arrives(wanted, began):
+    """The way itself: a surprise is another one for every alert, and the same all through it."""
+    return CHEERS[int(began) % len(CHEERS)] if wanted == "surprise" else wanted
 SECONDS = {"cut": 0, "fade": 1.0, "cross": 0.8, "dissolve": 1.2, "push": 0.6}
 NUMBER = {"fade": 1, "cross": 2, "dissolve": 3, "push": 4}      # what the wall calls them
 
