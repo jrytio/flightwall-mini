@@ -6,7 +6,7 @@ from functools import lru_cache
 
 from PIL import Image
 
-from .draw import AMBER, BIG, GREEN, H, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, W, WHITE, fit, font, plane, width
+from .draw import AMBER, BIG, GREEN, H, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, TINY, W, WHITE, fit, font, plane, width
 
 SECONDS = 4.0
 YELLOW, BLACK, TILE = (255, 190, 0), (0, 0, 0), (30, 32, 38)
@@ -89,7 +89,7 @@ def sign(c, t, top, big, bottom):
     c.picture(plane(YELLOW).resize((26, 22), 0).rotate(90, expand=True), 9, down + 10)
     big, over = big or top, top if big else ""
     if over:
-        c.text(42, down + 14, over, largest(over, 84, SMALL, SMALL_LIGHT), BLACK, room=84)
+        c.text(42, down + 14, over, largest(over, 84, SMALL, SMALL_LIGHT, TINY), BLACK, room=84)
     name = largest(big, 84, LARGE, BIG, MEDIUM, SEMI)
     lines = [big] if width(big, name) <= 84 else wrap(big, 84, SMALL)
     name = name if len(lines) == 1 and width(big, name) <= 84 else SMALL
@@ -156,18 +156,17 @@ def radar(c, t, top, big, bottom, bearing=None):
         x, y = round(x0 + 19 * math.sin(at)), round(y0 - 19 * math.cos(at))
         c.d.rectangle((x - 1, y - 1, x + 1, y + 1), fill=AMBER)
         c.d.rectangle((x - 4, y - 4, x + 4, y + 4), outline=AMBER)
-    room, left = W - 68, 66
-    rows = [(s, SMALL_LIGHT, GREEN) for s in wrap(top, room, SMALL_LIGHT)]
-    name = next((n for n in (LARGE, BIG, MEDIUM, SEMI, SMALL) if all(width(word, n) <= room for word in big.split())), SMALL_LIGHT)
-    rows += [(s, name, WHITE) for s in wrap(big, room, name)]
-    rows += [(s, SMALL_LIGHT, AMBER) for s in wrap(bottom, room, SMALL_LIGHT)]
-    tall = {LARGE: 19, BIG: 16, MEDIUM: 14, SEMI: 13}
-    heights = [tall.get(n, 10) for _, n, _ in rows]
-    y = max(1, (H - sum(heights)) // 2)
-    for (text, name, color), high in zip(rows, heights):
-        y += high
-        if y <= H:
-            c.text(left, y - 2, text, name, color)
+    room, left = W - 67, 65
+    tall = {LARGE: 19, BIG: 16, MEDIUM: 14, SEMI: 13, MONO: 9}
+    whole = lambda text, name: " ".join(wrap(text, room, name)) == " ".join(text.split())
+    small = lambda text: next((n for n in (SMALL_LIGHT, MONO, TINY) if whole(text, n)), TINY)
+    rows = lambda name: [(s, n, color) for text, n, color in ((top, small(top), GREEN), (big, name, WHITE), (bottom, small(bottom), AMBER)) for s in wrap(text, room, n)]
+    high = lambda name: sum(tall.get(n, 10) for _, n, _ in rows(name))
+    name = next((n for n in (LARGE, BIG, MEDIUM, SEMI, SMALL, SMALL_LIGHT, MONO, TINY) if whole(big, n) and high(n) <= H), TINY)      # the largest that leaves nothing out
+    y = max(0, (H - high(name)) // 2)
+    for text, name, color in rows(name):
+        y += tall.get(name, 10)
+        c.text(left, y - 2, text, name, color)
 
 
 @lru_cache(maxsize=1)

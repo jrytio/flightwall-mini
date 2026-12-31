@@ -3,7 +3,7 @@ import asyncio, datetime, json, math, os, sqlite3, struct, subprocess, sys, temp
 from unittest import mock
 import aiohttp
 from PIL import Image, ImageStat
-from app import arrivals, change, outlines, planes, samples, scenes, server, watch
+from app import arrivals, change, draw, outlines, planes, samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
 from app import airport
 from app.geo import bearing, flown, miles, on_the_way
@@ -815,6 +815,20 @@ class InTurn(unittest.TestCase):
                         if up: low = v if v > high - .001 else low
                     self.assertLessEqual(max([sum(a <= k < a + 12 for k in turns) for a in turns] or [0]), 6, way)
             red = Canvas(); scenes.draw("rare", red, .1, {**plane, "why": "Emergency", "squawk": "7700", "arrives": "board"}, w.logos); self.assertEqual(red.img.getpixel((1, 1)), scenes.RED)
+
+    def test_nothing_is_cut_short_in_an_opening(self):
+        """Every plane we have a name for, with what we say above and below it."""
+        said = []
+        class Listens(Canvas):
+            def text(self, x, y, text, name="helvB08", color=(255, 255, 255), anchor="l", room=None):
+                said.append((x, y, draw.fit(text, name, room) if room else text)); return super().text(x, y, text, name, color, anchor, room)
+        cut = set()
+        for name in sorted(set(planes.NAMES.values())):
+            for top in ("First one ever here", "Military overhead", "Rare plane", "A380 in view", "Your favorite"):
+                for way in ("sign", "runway", "radar", "contrails"):
+                    said.clear(); arrivals.STYLES[way](Listens(), 1, top, name, "Look NW, 14 mi away")
+                    if any("..." in s for *_, s in said) or way == "radar" and " ".join(s for *_, s in said) != f"{top} {name} Look NW, 14 mi away" or any(y > H - 2 for _, y, _ in said): cut.add((way, name, top))
+        self.assertEqual(cut, set())
 
     def test_an_alert_that_comes_back_does_not_flash_again(self):
         plane = {**samples.make("overhead")[0][1], "hex": "a1", "favorite": "A380"}

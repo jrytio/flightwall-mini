@@ -186,6 +186,7 @@ def _flash(c, t, d, top, big, bottom, color=AMBER):
     way = _way(d)
     if t >= _intro(d):
         return False
+    color = RED if d.get("squawk") in EMERGENCY else color
     if way in arrivals.STYLES:
         c.moving, c.clock = True, False
         arrivals.STYLES[way](c, t, top, big, bottom, **({"bearing": d.get("bearing")} if way == "radar" else {"craft": _outline({**d, "track": 75}, WHITE, 19)} if way == "contrails" else {}))
