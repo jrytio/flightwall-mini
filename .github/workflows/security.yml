@@ -1,0 +1,57 @@
+# Every night: if a package in one of the last five released images has a fix for a CVE, rebuild that image with it,
+# test it and publish it as sha-<7>-cve-<date>.<run>.<attempt>. The app and the wall's firmware stay the same.
+name: Security
+on:
+  schedule: [{ cron: "17 6 * * *" }]
+  workflow_dispatch:
+  pull_request: { paths: [.github/security/**, .github/workflows/security.yml, tests/test_security.py] }
+permissions: { contents: read }
+concurrency: { group: "security-${{ github.ref }}" }
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { tags: "${{ steps.list.outputs.tags }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: python3 -m unittest tests.test_security
+      - id: list
+        run: |
+          TAGS=$(.github/security/releases.sh)
+          [ "$TAGS" != "[]" ] || { echo "::error::no released images found"; exit 1; }
+          echo "tags=$TAGS" | tee -a "$GITHUB_OUTPUT"
+  # Runs other people's code, so it can't write anywhere.
+  rebuild:
+    needs: releases
+    name: rebuild ${{ matrix.tag }}
+    strategy: { fail-fast: false, matrix: { tag: "${{ fromJSON(needs.releases.outputs.tags) }}" } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: .github/security/rebuild.sh ${{ matrix.tag }} out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "image-${{ matrix.tag }}", path: out, retention-days: 1, if-no-files-found: ignore }
+  publish:
+    needs: rebuild
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { packages: write }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: image-*, path: images }
+      - env: { TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          shopt -s nullglob
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          for d in images/*/; do
+            TAG=$(cat "$d/tag"); [[ $TAG =~ ^sha-[0-9a-f]{7}$ ]]
+            NEW=ghcr.io/jrytio/flightwall-mini:$TAG-cve-$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT
+            docker load -q -i "$d/image.tar.gz"
+            docker tag "flightwall-tested:$TAG" "$NEW"
+            docker push -q "$NEW"
+            { echo "**$NEW**"; echo; sed 's/^/- /' "$d/fixes.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          done
