@@ -5,9 +5,9 @@
 #   usb.sh install   write our firmware. Refuses without a good backup of this very board
 #   usb.sh update    write only the firmware; the wall keeps its Wi-Fi
 #   usb.sh restore   put the original back
+# WALL_SAFE is the folder for the original (~/flightwall-original if not set).
 set -euo pipefail
 cd "$(dirname "$0")"
-[ -f ../deploy.env ] && . ../deploy.env
 SAFE=${WALL_SAFE:-$HOME/flightwall-original}
 SIZE=8388608
 die() { echo "STOP: $*" >&2; exit 1; }

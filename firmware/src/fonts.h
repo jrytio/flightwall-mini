@@ -1,4 +1,4 @@
-// Made by tools/font_header.py from the BDF fonts in fonts/. Don't edit by hand.
+// Made by tools/font_header.py from the BDF fonts in app/fonts/. Don't edit by hand.
 #pragma once
 #include <stdint.h>
 

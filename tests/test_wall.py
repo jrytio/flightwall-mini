@@ -190,7 +190,7 @@ class Drawing(unittest.TestCase):
 
 class Watching(unittest.TestCase):
     """Neat planes from far away, the rest only when it passes the filters."""
-    HOME = (34.0, -77.9)
+    HOME = (40.0, -100.0)
 
     def settings(self, **more):
         return {**json.loads(json.dumps(server.DEFAULTS)), **more}
@@ -214,11 +214,11 @@ class Watching(unittest.TestCase):
 
     def test_looks_ahead(self):
         s = self.settings()
-        up = lambda **k: {"lat": 33.0, "lon": -77.6, "track": 0, "speed": 540, "alt": 37000, "climb": 0, **k}     # 70 miles south, passes 17 miles east
+        up = lambda **k: {"lat": 39.0, "lon": -99.68, "track": 0, "speed": 540, "alt": 37000, "climb": 0, **k}     # 70 miles south, passes 17 miles east
         x = watch.ahead(up(), self.HOME, s)
         self.assertAlmostEqual(x["nearest"], 460, delta=40); self.assertAlmostEqual(x["miles"], 17, delta=1); self.assertAlmostEqual(x["bearing"], 90, delta=8); self.assertLess(x["sees"], x["nearest"])
-        self.assertIsNone(watch.ahead(up(track=180), self.HOME, s)); self.assertIsNone(watch.ahead(up(lon=-78.3), self.HOME, s)); self.assertIsNone(watch.ahead(up(track=None), self.HOME, s))
-        self.assertIsNone(watch.ahead(up(), self.HOME, s, {"lat": 33.3, "lon": -77.6}))       # lands before it gets here
+        self.assertIsNone(watch.ahead(up(track=180), self.HOME, s)); self.assertIsNone(watch.ahead(up(lon=-100.4), self.HOME, s)); self.assertIsNone(watch.ahead(up(track=None), self.HOME, s))
+        self.assertIsNone(watch.ahead(up(), self.HOME, s, {"lat": 39.3, "lon": -99.68}))       # lands before it gets here
 
     def look(self, s, now, planes):
         asked = []
@@ -396,13 +396,13 @@ class Sky(unittest.TestCase):
         far = {"legs": [[TPA, JFK]]}; self.assertIsNone(Sources.leg(far, 42.4, -71.0, 1000)); self.assertIsNotNone(Sources.leg(far, 41.1, -73.3, 12000)); self.assertIsNotNone(Sources.leg(r, 42.4, -71.0, 1000))
 
     def test_there_and_back_again_shows_the_way_it_flies(self):
-        ILM, LGA = {"code": "ILM", "lat": 34.27, "lon": -77.9}, {"code": "LGA", "lat": 40.78, "lon": -73.87}
-        r = {"from": LGA, "to": ILM, "legs": [[LGA, ILM], [ILM, LGA]]}
+        DSM, MSP = {"code": "DSM", "lat": 41.53, "lon": -93.66}, {"code": "MSP", "lat": 44.88, "lon": -93.22}
+        r = {"from": MSP, "to": DSM, "legs": [[MSP, DSM], [DSM, MSP]]}
         way = lambda *a: "-".join(Sources.leg(r, *a)[k]["code"] for k in ("from", "to"))
-        self.assertEqual(way(34.67, -77.95, 12750, 357.7, 2000), "ILM-LGA")     # just left, still turning
-        self.assertEqual(way(34.67, -77.6, 8000, 30, -1200), "LGA-ILM")          # coming down, turned away to line up
-        self.assertEqual([way(37.0, -76.3, 34000, t, 0) for t in (30, 210)], ["ILM-LGA", "LGA-ILM"])
-        self.assertEqual(way(37.0, -76.3, 34000), "LGA-ILM")                     # nothing to go by: the first
+        self.assertEqual(way(41.93, -93.71, 12750, 357.7, 2000), "DSM-MSP")     # just left, still turning
+        self.assertEqual(way(41.93, -93.36, 8000, 30, -1200), "MSP-DSM")          # coming down, turned away to line up
+        self.assertEqual([way(43.2, -93.4, 34000, t, 0) for t in (30, 210)], ["DSM-MSP", "MSP-DSM"])
+        self.assertEqual(way(43.2, -93.4, 34000), "MSP-DSM")                     # nothing to go by: the first
 
     def test_friend_in_that_plane(self):
         with tempfile.TemporaryDirectory() as d:

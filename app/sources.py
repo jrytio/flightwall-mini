@@ -271,7 +271,7 @@ class Sources:
     def leg(route, lat, lon, alt=None, track=None, climb=0):
         """The part of the route this plane can be on, or None: route lists are often out of date.
         A low airliner is landing or taking off, so one end of its leg has to be close by.
-        There and back again (LGA-ILM-LGA) is the same line twice: how it climbs near an airport, or else where it heads, tells which."""
+        There and back again (MSP-DSM-MSP) is the same line twice: how it climbs near an airport, or else where it heads, tells which."""
         can = []
         for a, b in route.get("legs") or [[route["from"], route["to"]]]:
             if not on_the_way(a, b, lat, lon):

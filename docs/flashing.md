@@ -33,18 +33,12 @@ If anything is different, stop here. The pins are in `firmware/src/panel.cpp` if
 
 ## 3. Build the firmware
 
-On the Linux computer, in the project folder:
-
-```sh
-cp deploy.env.example deploy.env      # if you haven't yet
-```
-
-In `deploy.env`, set `WALL_SERVER` to your server's address, like `192.168.1.20:8770`. The wall suggests it during its setup, and you can still change
-it on the phone. Then:
+On the Linux computer, in the project folder, with your own server's address. The wall suggests it during its setup, and you can still change it on
+the phone:
 
 ```sh
 cd firmware
-./build.sh
+WALL_SERVER=192.168.1.20:8770 ./build.sh
 ```
 
 The first time takes some minutes, because it downloads the compiler. It ends with the version and a checksum.
@@ -115,7 +109,7 @@ in for those minutes. Every five minutes the wall also tells the server its sign
 
 An image from the workflow `Image` already has the firmware inside. It offers that when nothing was published in the data folder.
 
-If the data folder isn't `./data`, set `DATA` in `deploy.env`.
+If the data folder isn't `./data`, name it: `DATA=/path/to/data ./build.sh --publish`.
 
 ## When something is wrong
 

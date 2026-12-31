@@ -13,12 +13,11 @@ jobs:
       - run: docker run --rm --user 0 -v "$PWD":/srv:ro flightwall python -W ignore -m unittest tests.test_wall
       - name: The smallest setup from the instructions comes up
         run: |
-          mkdir data
+          mkdir -m 777 data
           echo '{"lat": 39.7392, "lon": -104.9903}' > data/config.json
           echo '{"off": true, "off_from": "00:00", "off_to": "23:59"}' > data/settings.json
-          echo "RUN_AS=$(id -u):$(id -g)" > deploy.env
-          ./deploy.sh
-          curl -sf http://127.0.0.1:8770/healthz
+          docker compose up -d
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8770/healthz || { docker compose logs; exit 1; }
   firmware:
     runs-on: ubuntu-latest
     timeout-minutes: 30
