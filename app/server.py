@@ -164,8 +164,8 @@ class Wall:
         if news:
             scene, d, seconds, _ = self.state.alerts.pop(0)
             id = d.get("hex") or d.get("id") or ""
-            if scene in ("new_plane", "coming", "favorite"):
-                self.line.shown({"new_plane": "overhead", "favorite": "overhead"}.get(scene, scene), id)
+            if scene in ("new_plane", "coming", "favorite", "rare"):
+                self.line.shown("coming" if scene == "coming" else "overhead", id)
             return Screen(scene, id, d, seconds, "news", d.get("been", 0))
         held, self.held = self.held, None
         if held and self.valid(held):
@@ -196,6 +196,8 @@ class Wall:
         """While a screen is up, keep its numbers live."""
         if s.key in ("overhead", "new_plane", "coming", "favorite"):
             return next((p for p in self.state.planes if p["hex"] == s.id), s.data)
+        if s.key == "rare":         # with why it came up, and as the emergency that it was or wasn't
+            return {**s.data, **next((p for p in self.state.planes if p["hex"] == s.id), {}), "squawk": s.data.get("squawk")}
         if s.key == "airport":
             return {**s.data, "code": self.src.airport.here["code"], "rows": self.state.airport.get(s.id, [])}
         if s.kind == "live" and s.key != "blank":

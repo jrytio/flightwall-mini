@@ -906,6 +906,30 @@ class InTurn(unittest.TestCase):
                     if any("..." in s for *_, s in said) or way == "radar" and " ".join(s for *_, s in said) != f"{top} {name} Look NW, 14 mi away" or any(y > H - 2 for _, y, _ in said): cut.add((way, name, top))
         self.assertEqual(cut, set())
 
+    def test_the_alert_says_why_only_once(self):
+        d = {**samples.make("rare")[0][1], "bearing": 315}
+        with tempfile.TemporaryDirectory() as folder:
+            logos = Logos(folder)
+            def said(**more):
+                heard = []
+                class Listens(Canvas):
+                    def text(self, x, y, text, *a, **k): heard.append(text); return super().text(x, y, text, *a, **k)
+                    def scroll(self, x, y, room, text, *a): heard.append(text); return super().scroll(x, y, room, text, *a)
+                scenes.draw("rare", Listens(), 6, {**d, **more}, logos); return heard
+            for way in ("flash", *change.OPENINGS):
+                self.assertNotIn("Military overhead", said(arrives=way)); self.assertTrue({"RCH285", "KC-135 Stratotanker", "US Air Force"} <= set(said(arrives=way)))
+                self.assertIn("Emergency", said(arrives=way, squawk="7700", why="Emergency"))
+            for way in ("push", "calm"): self.assertIn("Military overhead", said(arrives=way))
+
+    def test_a_rare_plane_stays_live_and_has_had_its_turn(self):
+        a, b = ({**samples.make("overhead")[0][1], "hex": h, "miles": 5} for h in ("a1", "b2"))
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d); w.state.planes[:] = [b]; go(1); w.state.planes[:] = [a, b]
+            w.line.last.clear(); w.line.shown("overhead", "b2"); w.clock += 1
+            w.state.alert("rare", {**a, "why": "Rare plane"}, 15); go(6); self.assertEqual(w.now.key, "rare")
+            w.state.planes[0] = {**a, "miles": 2, "squawk": "7700"}; now = w.fresh(w.now)
+            self.assertEqual((now["miles"], now["why"], now.get("squawk")), (2, "Rare plane", a.get("squawk"))); self.assertGreater(w.line.last["overhead", "a1"], w.line.last["overhead", "b2"])
+
     def test_an_alert_that_comes_back_does_not_flash_again(self):
         plane = {**samples.make("overhead")[0][1], "hex": "a1", "favorite": "A380"}
         with tempfile.TemporaryDirectory() as d:
