@@ -1,3 +1,4 @@
+# On pull requests only for the owner's own. For anyone else's, the repo's Actions settings also hold back every run.
 name: Tests
 on:
   push: { branches: [main] }
@@ -5,6 +6,7 @@ on:
 permissions: { contents: read }
 jobs:
   server:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.user.login == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -19,6 +21,7 @@ jobs:
           docker compose up -d
           curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8770/healthz || { docker compose logs; exit 1; }
   firmware:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.user.login == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
