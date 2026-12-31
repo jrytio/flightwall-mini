@@ -116,11 +116,11 @@ class Wall:
             return out
         return []
 
-    def fit(self):
-        """What goes into one round, so that it takes no longer than asked for: (seconds a screen stays, how many of each kind).
+    def fit(self, planes=None):
+        """What goes into one round, so that it takes no longer than asked for: (seconds a screen stays, how many of each kind). `planes`: if there were so many.
         The planes fill what the other screens leave. When those leave nothing, everything gets shorter, and then only one of a kind."""
         want, whole = self.settings["stay"], self.settings["round"]
-        planes = len(self.screens("overhead"))
+        planes = len(self.screens("overhead")) if planes is None else planes
         for one, least in ((False, 8), (True, 5)):
             most = {k: 1 if one else MOST for k in TURNS + [QUIET]}
             for stay in range(want, min(want, least) - 1, -1):
@@ -499,6 +499,15 @@ async def firmware(request):
 @routes.get("/api/status")
 async def status(request):
     return web.json_response(wall.status())
+
+
+@routes.get("/api/planes")
+async def around(request):
+    """For the settings page: which planes in range get on the wall with the settings as they are now, and what keeps the others off."""
+    on, hidden = wall.src.preview()
+    tell = lambda p: {"name": p.get("number") or p["callsign"] or p["reg"], "type": p["type_name"], "miles": round(p["miles"]), "way": scenes.compass_word(p["bearing"]), "alt": p["alt"], "kind": p["kind"],
+                      "far": p["miles"] > wall.settings["radius"], "heard": p["heard"], "why": p["why"]}
+    return web.json_response({"fits": wall.fit(len(on))[1]["overhead"] if wall.settings["show"]["overhead"] else 0, "on": [tell(p) for p in on], "hidden": [tell(p) for p in hidden]})
 
 
 @routes.get("/api/radar")

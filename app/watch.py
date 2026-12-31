@@ -1,5 +1,5 @@
-"""Which planes are worth a place on the wall: favorites, neat ones and what our own receiver caught (see `ours` in sources.py) always, the others when they pass the filters, and who
-goes first when there are too many. Also what can be seen from the house, and when a neat plane is going to be."""
+"""Which planes are worth a place on the wall: favorites, neat ones and what our own receiver caught (see `ours` in sources.py) always, the others when they pass the filters. Beyond the radius
+only what our own receiver caught. And who goes first when there are too many. Also what can be seen from the house, and when a neat plane is going to be."""
 import math
 import re
 
@@ -84,10 +84,18 @@ def ahead(p, home, settings, to=None):
     return best and {"sees": sees, **best}
 
 
-def wanted(p, settings):
-    """Whether a plane that isn't neat passes the filters."""
-    return bool(settings["kinds"].get(p["kind"]) and (settings["near"] >= ANYWHERE or p["miles"] <= settings["near"])
-                and p["alt"] >= settings["lowest"] and (settings["highest"] >= ANY_HEIGHT or p["alt"] <= settings["highest"]) and (not settings["only_seen"] or p["visible"]))
+def judge(p, settings, friends=(), flights={}):
+    """Fills in what this plane is to us with these settings, and gives back what keeps it off the wall: the names of those settings, or nothing."""
+    p["neat"], p["visible"] = neat(p["type"], settings), visible(settings, p["miles"], p["bearing"], p["alt"])
+    p["friend"], p["favorite"] = p["miles"] <= settings["see"] and bool({p["callsign"], p["reg"]} & set(friends)), favorite(p, settings, flights)
+    if p.get("ours"):
+        return []
+    if p["miles"] > settings["radius"]:
+        return ["radius"]
+    if p["neat"] or p["friend"] or p["favorite"] or p["squawk"] in EMERGENCY:
+        return []
+    return [k for k, stops in (("kinds", not settings["kinds"].get(p["kind"])), ("near", settings["near"] < ANYWHERE and p["miles"] > settings["near"]), ("lowest", p["alt"] < settings["lowest"]),
+                               ("highest", settings["highest"] < ANY_HEIGHT and p["alt"] > settings["highest"]), ("only_seen", settings["only_seen"] and not p["visible"])) if stops]
 
 
 def names(text):
