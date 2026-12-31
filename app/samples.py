@@ -25,7 +25,7 @@ def make(name, code="BOS"):
     if name == "friend_overhead":
         return [("friend_overhead", {**up, "who": "Sarah", "logo": "airline:DAL", "number": "DL225", "from": CDG, "to": BOS})]
     if name == "rare":
-        return [("rare", {**up, "why": "Military overhead", "military": True, "type": "K35R", "type_name": "KC-135 Stratotanker", "callsign": "RCH285", "owner": "US Air Force"}),
+        return [("rare", {**up, "why": "Military overhead", "military": True, "type": "K35R", "type_name": "KC-135 Stratotanker", "callsign": "RCH285", "owner": "US Air Force", "heard": True}),
                 ("rare", {**up, "why": "First one ever here", "type": "A388", "type_name": "A380", "logo": "airline:BAW", "airline": "British Airways", "number": "BA213", "from": LHR, "to": BOS})]
     if name == "tracked":
         return [("tracked", {"who": "Sarah", "logo": "airline:DAL", "number": "DL225", "type_name": "A330-900", "from": CDG, "to": BOS, "part": 0.62, "lands": now + 9900, "alt": 38000, "speed": 521, "now": now, "late": 24}),

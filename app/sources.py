@@ -23,11 +23,16 @@ ROUTES = "https://api.adsbdb.com/v0"
 LEGS = "https://vrs-standing-data.adsb.lol/routes"
 WIDE = 60                                  # seconds between two looks at the whole radius
 KEEP = 180                                 # seconds we go on with the last look when there is no newer one: where the planes should be by now
+HEARD = 60                                 # seconds after its last signal that our own receiver still counts as hearing a plane
 LOOKUPS = 8                                # new flights we ask the route of at one look; the others are asked at the next
 
 
 class Waiting(Exception):
     """The radar said no a moment ago. Nobody asks it anything until it has had its rest."""
+
+
+class Stopped(Exception):
+    """Our own receiver answers, but with the same old list as the last time."""
 
 
 class State:
@@ -89,6 +94,30 @@ def airport(a):
     return {"code": a.get("iata_code") or a.get("icao_code"), "city": a.get("municipality") or a.get("name"), "lat": a["latitude"], "lon": a["longitude"]}
 
 
+DIRECT = ("adsb_icao", "adsb_icao_nt", "mode_s", "mlat")     # what our antenna picked up from the plane itself. Not what ground stations or others pass on (tisb, adsr, adsc...)
+NUMBER, TEXT = (int, float), (str,)
+FIELDS = {"lat": NUMBER, "lon": NUMBER, "alt_baro": NUMBER, "gs": NUMBER, "track": NUMBER, "true_heading": NUMBER, "baro_rate": NUMBER, "geom_rate": NUMBER, "seen_pos": NUMBER, "dbFlags": (int,),
+          "flight": TEXT, "r": TEXT, "t": TEXT, "desc": TEXT, "ownOp": TEXT, "category": TEXT, "squawk": TEXT}
+
+
+def heard(a):
+    """A plane from our own receiver with only what we use of it and only what makes sense, or None when it isn't hearing the plane itself."""
+    ok = lambda v, kinds: isinstance(v, kinds) and not isinstance(v, bool) and (isinstance(v, str) or abs(v) < 1e6)      # no NaN, and nothing the sums choke on
+    if not isinstance(a, dict) or a.get("type") not in DIRECT or not re.fullmatch(r"[0-9a-f]{6}", str(a.get("hex"))) or not ok(a.get("seen"), NUMBER) or a["seen"] > HEARD:
+        return None
+    out = {"hex": str(a["hex"]), **{k: a[k] for k, kinds in FIELDS.items() if ok(a.get(k), kinds)}}
+    if a.get("alt_baro") == "ground":
+        out["alt_baro"] = "ground"
+    if not (abs(out.get("lat", 99)) <= 90 and abs(out.get("lon", 999)) <= 180):
+        out.pop("lat", None), out.pop("lon", None)
+    return out
+
+
+def placed(a):
+    """Whether we know where it is."""
+    return a.get("lat") is not None and a.get("seen_pos", 0) <= 40
+
+
 class Sources:
     def __init__(self, cfg, settings, state, store, logos, data):
         self.cfg, self.settings, self.state, self.store, self.logos, self.data = cfg, settings, state, store, logos, data
@@ -98,6 +127,10 @@ class Sources:
         self.asked_wide = 0
         self.near = (0, [])      # the last look of any kind: when, and what was there
         self.reach = (0, 0)      # how far those two looks went
+        self.receiver = os.environ.get("WALL_RECEIVER", "").strip().rstrip("/")      # the address of our own tar1090, if there is one
+        self.own = (0, [])       # what it heard at the last look: when, and which planes
+        self.own_clock = None    # what time it was there
+        self.placed = {}         # hex -> since when it knows where that plane is
         self.since = {}          # hex -> when it passed the filters first, and last
         self.unsure = {}         # flights we could not look up -> when to try again
         self.expected = {}       # neat planes that will come into view: hex -> (how many looks in a row, when)
@@ -126,13 +159,13 @@ class Sources:
                 await self.do(name, job)
 
     def off(self, name):
-        """The app this job asks isn't in config.json."""
-        return name == "weather" and not self.cfg.get("ha")
+        """The app this job asks isn't set up."""
+        return name == "weather" and not self.cfg.get("ha") or name == "receiver" and not self.receiver
 
     async def do(self, name, job):
         """Whether it went well."""
         if self.off(name):
-            self.state.health[name] = {"ok": True, "off": True, "note": "not in config.json", "at": time.time()}
+            self.state.health[name] = {"ok": True, "off": True, "note": "not set up", "at": time.time()}
             return True
         try:
             self.state.health[name] = {"ok": True, "note": await job() or "", "at": time.time()}
@@ -169,6 +202,7 @@ class Sources:
         self.state.planes = []
         self.wide, self.near, self.asked_wide, self.expected, self.since = (0, []), (0, []), 0, {}, {}
         self.over = None
+        self.own, self.placed = (0, []), {}
         self.airport.craft = {}
 
     @staticmethod
@@ -290,6 +324,16 @@ class Sources:
         a, b = min(can, key=wrong)
         return {**route, "from": a, "to": b}
 
+    async def listen(self):
+        """What our own receiver hears right now: tar1090 has it in the same words as the public radar."""
+        x = await self.get(f"{self.receiver}/data/aircraft.json", timeout=aiohttp.ClientTimeout(total=5))
+        if x["now"] == self.own_clock:
+            raise Stopped       # the page is there, but nothing listens to the antenna any more
+        now, planes_ = time.time(), [a for a in map(heard, x["aircraft"]) if a]
+        self.own_clock, self.own = x["now"], (now, planes_)
+        self.placed = {a["hex"]: self.placed.get(a["hex"], now) for a in planes_ if placed(a)}
+        return f"hears {len(planes_)} planes"
+
     async def sky(self):
         # We ask for everything around the airport and pick what is over the house here,
         # so the public service never hears where the house is.
@@ -301,6 +345,7 @@ class Sources:
             close = max(close, 35)
         ask = lambda dist: self.radar(f"v3/lat/{ap['lat']}/lon/{ap['lon']}/dist/{dist}")
         now, trouble = time.time(), None
+        listening = asyncio.create_task(self.do("receiver", self.listen))      # at the same time, and when it fails the rest goes on
         try:
             if self.cfg.get("planes_from"):
                 await self.borrow()
@@ -314,11 +359,16 @@ class Sources:
             self.reach = (close, far)
         except Exception as e:
             trouble = e
+        await listening
+        since = max(0, now - self.own[0])
+        own = {a["hex"]: self.later(a, since) for a in self.own[1]} if since <= HEARD else {}
         old = max(0, now - self.near[0])
-        if old > KEEP:
-            self.state.planes = []      # old positions are worse than none
-            raise trouble or TimeoutError
         found = self.near[1]
+        if old > KEEP:
+            trouble, found = trouble or TimeoutError(), []      # old positions are worse than none
+            if not any(map(placed, own.values())):
+                self.state.planes = []
+                raise trouble
         if self.airport.here["code"] == ap["code"] and not trouble:
             self.airport.watch(found, self.near[0])
         if old > 1:
@@ -331,10 +381,20 @@ class Sources:
             # not those that should be in the close look by now: they landed, or nobody hears them any more
             edge = close * 1.15 - 3
             found = found + [a for a in (self.later(a, aged) for a in self.wide[1] if a["hex"] not in here) if a.get("lat") is not None and miles(ap["lat"], ap["lon"], a["lat"], a["lon"]) > edge]
+        # What only our own receiver has. It is only that when the public radar was asked about that place since and didn't know
+        # the plane: one that just showed up gets there a moment later
+        known, asked = {a["hex"] for a in self.near[1] + self.wide[1] if placed(a)}, (self.wide if far > close else self.near)[0]
+        only = {h for h, a in own.items() if placed(a) and h not in known and self.placed.get(h, now) < asked and miles(ap["lat"], ap["lon"], a["lat"], a["lon"]) < far * 1.15}
+        # where both have a plane, the public radar's last answer counts. What we only reckon from an older one gives way to what we hear, also when that is: it landed
+        told = set() if trouble else {a["hex"] for a in self.near[1]}
+        better = {h for h, a in own.items() if h not in told and (placed(a) or a.get("alt_baro") == "ground")}
+        found = [a for a in found if placed(a) and a["hex"] not in better]
+        there = {a["hex"] for a in found}
+        found += [a for h, a in own.items() if h not in there and placed(a)]
         out, friends, flights = [], {x for f in self.state.people for x in (f.get("callsign"), f.get("reg")) if x}, await self.wished()
         for a in found:
             alt = a.get("alt_baro")
-            if alt == "ground" or alt is None or a.get("lat") is None or a.get("seen_pos", 0) > 40 or a.get("t") in ("TWR", "GND"):
+            if alt == "ground" or alt is None or a.get("t") in ("TWR", "GND"):
                 continue
             away = miles(*home, a["lat"], a["lon"])
             if away > set_["radius"]:
@@ -343,10 +403,12 @@ class Sources:
             p = {"hex": a["hex"], "callsign": callsign, "reg": a.get("r"), "type": a.get("t"), "category": a.get("category"), "type_name": planes.name(a.get("t"), a.get("desc")),
                  "alt": round(max(0, alt) / 100) * 100, "speed": round((a.get("gs") or 0) * 1.15078), "climb": a.get("baro_rate") or a.get("geom_rate") or 0, "track": self.heading(a),
                  "miles": away, "bearing": bearing(*home, a["lat"], a["lon"]), "squawk": a.get("squawk"), "military": bool((a.get("dbFlags") or 0) & 1), "owner": a.get("ownOp"),
-                 "lat": a["lat"], "lon": a["lon"], "kind": watch.kind(a), "neat": watch.neat(a.get("t"), set_)}
+                 "lat": a["lat"], "lon": a["lon"], "kind": watch.kind(a), "neat": watch.neat(a.get("t"), set_),
+                 "heard": a["hex"] in own}
+            p["ours"] = p["hex"] in only or p["heard"] and p["military"]      # what makes it worth having a receiver
             p["visible"] = watch.visible(set_, away, p["bearing"], p["alt"])
             p["friend"], p["favorite"] = away <= set_["see"] and bool(friends & {callsign, p["reg"]}), watch.favorite(p, set_, flights)
-            if p["neat"] or p["friend"] or p["favorite"] or p["squawk"] in watch.EMERGENCY or watch.wanted(p, set_):
+            if p["neat"] or p["ours"] or p["friend"] or p["favorite"] or p["squawk"] in watch.EMERGENCY or watch.wanted(p, set_):
                 self.since[p["hex"]] = (self.since.get(p["hex"], (now,))[0], now)
                 out.append(p)
         self.since = {h: x for h, x in self.since.items() if now - x[1] < 600}
@@ -377,7 +439,7 @@ class Sources:
             p["told"] = self.notice(p, new_type)
         self.expected = {h: x for h, x in self.expected.items() if now - x[1] < 180}
         self.state.planes = out
-        self.newcomers()
+        self.newcomers(not trouble)
         if trouble:
             raise trouble       # the page tells about it, the wall goes on
         n, rare = self.store.counts(), sum(bool(p["neat"]) for p in out)
@@ -431,10 +493,11 @@ class Sources:
         if not p["visible"] and looks > 1 and x["sees"] <= self.settings["ahead"] * 60:
             p["coming"] = now + x["sees"]
 
-    def newcomers(self):
-        """A plane that wasn't there a moment ago is news, unless we just said something else about it."""
+    def newcomers(self, whole=True):
+        """A plane that wasn't there a moment ago is news, unless we just said something else about it. After a start that begins
+        with the first `whole` look: before it our own receiver may be all we have, and then everything else would be news."""
         fresh = [p for p in self.state.planes if p.get("visible", True) and p.get("chosen", True) and self.once(("plane", p["hex"]), 1) and self.over is not None and not p["told"]]
-        self.over = True
+        self.over = True if whole else self.over
         if fresh and self.settings["show"]["new_plane"]:
             self.state.alert("new_plane", fresh[0], max(8, min(20, self.settings["stay"])))
 

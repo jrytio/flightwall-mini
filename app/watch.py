@@ -1,4 +1,4 @@
-"""Which planes are worth a place on the wall: favorites and neat ones always, the others when they pass the filters, and who
+"""Which planes are worth a place on the wall: favorites, neat ones and what our own receiver caught (see `ours` in sources.py) always, the others when they pass the filters, and who
 goes first when there are too many. Also what can be seen from the house, and when a neat plane is going to be."""
 import math
 import re
@@ -118,5 +118,6 @@ def place(p, settings, since):
     """Who goes first when not all of them fit: smaller is sooner."""
     first = 0 if p["squawk"] in EMERGENCY else 1 if p["friend"] else 2 if p["favorite"] else 3
     if first == 3 and settings["first"] == "interesting":
-        first = 3 if p["neat"] and p["visible"] else 4 if p["neat"] else 5 if p["military"] or p["type"] in planes.SPECIAL else 6 if p["visible"] else 7
+        special = p["neat"] or p.get("ours")
+        first = 3 if special and p["visible"] else 4 if special else 5 if p["military"] or p["type"] in planes.SPECIAL else 6 if p["visible"] else 7
     return (first, 0 if settings["first"] == "interesting" else -since, p["miles"])

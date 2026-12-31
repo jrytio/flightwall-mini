@@ -67,6 +67,7 @@ Before you start:
 | Favorites: the wall flashes when a type, flight number or registration of yours is coming | nothing |
 | Planes overhead: airline, route, type, height, distance and direction | nothing |
 | Rare and military planes, and the first of a type ever seen at your place | nothing |
+| A small radio tower on planes your own antenna hears, and planes only it hears | your own ADS-B receiver with tar1090 |
 | Airport board: landed, landing, taxiing and departed | nothing |
 | ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key |
 | Followed flights: when they leave, where they are, when they land | a flight number, or the Flighty app on a Mac |
