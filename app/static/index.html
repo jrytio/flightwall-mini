@@ -295,7 +295,7 @@ const NEATS=["A380","A350","A340","A330","787","777","747","767","757","MD-11","
 const chips=(box,list,press)=>{const all=Object.fromEntries(list.map(([k,n])=>[k,el("button",{type:"button",textContent:n,"aria-pressed":"false",onclick:()=>press(k,all[k].getAttribute("aria-pressed")!=="true")})]));$(box).append(...Object.values(all));return on=>{for(const k in all)all[k].setAttribute("aria-pressed",on(k))}};
 const some=k=>(x,yes)=>save({[k]:yes?[...st.settings[k],x]:st.settings[k].filter(y=>y!==x)},true);
 const setNeat=chips("neat",NEATS.map(n=>[n,n]),some("neat")), setView=chips("view",WAYS.map(n=>[n,n]),some("view")), setKinds=chips("kinds",Object.entries(KINDS),(k,yes)=>save({kinds:{[k]:yes}},true));
-const FIRST={interesting:["Most interesting","Favorites first, then neat planes, military and rare ones, those in view, and the nearest of the rest."],newest:["Newest","Favorites first, then the ones that showed up last."]};
+const FIRST={interesting:["Most interesting","Favorites first, then neat planes and what your own receiver caught, military and rare ones, those in view, and the nearest of the rest."],newest:["Newest","Favorites first, then the ones that showed up last."]};
 const setFirst=chips("first",Object.entries(FIRST).map(([k,[n]])=>[k,n]),k=>save({first:k},true));
 const CHANGE={fade:["Fade","Goes dark and comes back with the next screen."],cross:["Crossfade","One screen melts into the next."],dissolve:["Dissolve","Dot by dot, in no order."],cut:["Cut","The next screen is just there."]};
 const ALERTS={favorite:"Favorites",rare:"Neat and rare planes",friend_overhead:"Someone you know"}, setArrives={};
@@ -333,6 +333,7 @@ const steps=(...li)=>{const o=el("ol",{className:"steps"});o.innerHTML=li.map(x=
 const LINKS=[
   {k:"wall",name:"The wall itself",say:()=>{const w=st.walls[0];return w?["ok",`${w.signal>-60?"Strong":w.signal>-75?"Good":"Weak"} Wi-Fi`,"Version "+w.version]:["bad","Not connected","Is it plugged in?"]}},
   {k:"radar",name:"Plane radar",of:["planes","radar"],what:"Planes over the house and at the airport"},
+  {k:"receiver",name:"Your own receiver",of:["receiver"],what:()=>`${st.live.heard} of the planes on the list. They get a small radar on the wall`,add:"Set WALL_RECEIVER to its address"},
   {k:"aeroapi",name:"Airport timetable",of:["timetable"],what:()=>st.aeroapi?"Cities, gates and what takes off next":`$${(st.used*.005).toFixed(2)} of the free $5 used this month. It stops at $4.50`,need:()=>st.aeroapi,url:"/api/aeroapi",hint:"AeroAPI key",
     steps:()=>steps('Open <a href="https://www.flightaware.com/commercial/aeroapi/" target="_blank" rel="noopener">FlightAware AeroAPI</a> and sign up for the <b>Personal</b> plan.','In its portal, create an <b>API key</b> and paste it here.','The first $5 a month are free. The wall stops asking at $4.50.')},
   {k:"ha",name:"Home Assistant",of:["weather"],what:"The weather on the clock screen"},
@@ -354,7 +355,7 @@ function drawLinks(){
   let bad=false;
   for(const l of LINKS){
     const need=l.need?.(), jobs=(l.of||[]).map(k=>st.health[k]).filter(Boolean), broken=jobs.find(h=>!h.ok), off=jobs.length&&jobs.every(h=>h.off);
-    let [how,word,note]=l.say?l.say():need==="refused"?["bad","Key refused"]:need?["off","Not set up"]:off?["off","Not set up","Add it to config.json"]:st.off&&l.of?["off","Resting",`Asked again at ${clock(st.settings.off_to)}`]:!jobs.length?["off","Starting"]:broken?["bad","Not answering",`Trying again by itself (${broken.note})`]:["ok","Connected"];
+    let [how,word,note]=l.say?l.say():need==="refused"?["bad","Key refused"]:need?["off","Not set up"]:off?["off","Not set up",l.add||"Add it to config.json"]:st.off&&l.of?["off","Resting",`Asked again at ${clock(st.settings.off_to)}`]:!jobs.length?["off","Starting"]:broken?["bad","Not answering",`Trying again by itself (${broken.note})`]:["ok","Connected"];
     l.state.className="state "+how; l.state.textContent=word; l.note.textContent=note||(typeof l.what==="function"?l.what():l.what);
     if(l.ask){l.ask.hidden=!need;l.state.hidden=need==="key";if(!need)l.box.hidden=true}
     bad||=how==="bad";

@@ -319,7 +319,7 @@ class Wall:
                 "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
                 "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
                 "walls": [{k: l[k] for k in ("version", "signal", "since", "free", "low")} for l in self.links.values()],
-                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "coming": self.on_the_way(), "tracked": len(self.state.people)},
+                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "heard": sum(bool(p.get("heard")) for p in self.state.planes), "coming": self.on_the_way(), "tracked": len(self.state.people)},
                 "seen": self.src.store.counts(), "people": [{k: p.get(k) for k in ("who", "number", "part", "lands", "status", "day")} for p in self.state.people]}
 
     async def tell(self):

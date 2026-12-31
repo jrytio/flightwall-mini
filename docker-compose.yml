@@ -7,5 +7,6 @@ services:
     ports: ["8770:8770"]
     environment:
       TZ: America/Denver         # your time zone: the wall shows the time
+      WALL_RECEIVER: ""          # your own tar1090, like http://192.168.1.40/tar1090. Empty: none
     volumes: ["./data:/data"]
     restart: unless-stopped

@@ -52,6 +52,17 @@ After a change to `config.json`, restart the container: `docker compose restart`
 **Home Assistant** (`ha`), for the weather next to the clock: make a long-lived access token on your profile page, under Security, and name a
 `weather` entity.
 
+**Your own ADS-B receiver** (tar1090, as in ultrafeeder, readsb and most feeder images): put the address of its map into `WALL_RECEIVER` in
+`docker-compose.yml`, like `http://192.168.1.40/tar1090`, and run `docker compose up -d`. Then:
+
+- A small radar at the bottom of the screen marks the planes your antenna hears. That includes those whose position comes from MLAT: your antenna hears them,
+  and other receivers help to work out where they are. What ground stations pass on (TIS-B, ADS-R) doesn't count.
+- Planes that the public service doesn't have join the others. Those, and all military planes your antenna hears, pass every filter and get their turn together with
+  the neat planes. It takes up to a minute until it is certain that nobody else has one. The one limit is how far the wall looks at all, on the page under Neat planes.
+- When the public plane service doesn't answer, the planes your receiver hears stay on the wall.
+
+The wall only reads `data/aircraft.json` there, and sends nothing to it.
+
 **The airport's timetable:** without a key the airport board knows what the free radar sees: landing, landed, taxiing, departed. Cities, gates,
 delays and what leaves next come from [FlightAware AeroAPI](https://www.flightaware.com/commercial/aeroapi/).
 

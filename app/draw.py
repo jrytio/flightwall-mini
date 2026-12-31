@@ -221,6 +221,19 @@ def plane(color=WHITE):
     return sprite(PLANE_ROWS, color)
 
 
+RADAR = sprite([
+    "..#####..",
+    ".#ddddb#.",
+    "#ddddbbd#",
+    "#dddbbdd#",
+    "#dddbddd#",
+    "#ddddddd#",
+    "#dbddddd#",
+    ".#ddddd#.",
+    "..#####..",
+], (20, 150, 65), {"d": (0, 70, 30), "b": (200, 255, 215)})      # our own receiver hears this plane
+
+
 def on_black(img):
     """LEDs have no grey edges to blend into: soft edges become darker colour, not see-through."""
     base = Image.new("RGBA", img.size, (0, 0, 0, 255))
