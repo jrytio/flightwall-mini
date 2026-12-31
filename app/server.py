@@ -26,6 +26,7 @@ FPS = 12
 DEFAULTS = {
     "show": {k: True for k in TURNS + NEWS}, "order": TURNS, "stay": 15,      # seconds each screen stays
     "brightness": 70, "airport": "",
+    "codes": {},                                                              # airports by another code: "ABC": "DEF" shows DEF for ABC. Only on the wall
     "radius": 150, "neat": ["A380", "A350", "A340", "787", "777", "747", "Oddities"], "neat_more": [], "ahead": 15,     # neat planes: miles, which, minutes of warning
     "favorites": [],                                                          # types, flight numbers, registrations that raise the alarm
     "near": 200, "lowest": 0, "highest": 45000, "kinds": {"airliner": True, "regional": True, "jet": False, "small": False, "heli": True, "military": True}, "only_seen": False,      # all others
@@ -47,6 +48,7 @@ class Wall:
         self.settings["show"].update({k: bool(v) for k, v in (saved.get("show") or {}).items() if k in DEFAULTS["show"]})
         self.settings.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in ("show", "kinds", "alerts")})
         self.settings["alerts"].update(alerts(saved.get("alerts")))
+        self.settings["codes"] = codes(saved.get("codes"))
         self.settings["kinds"].update({k: bool(v) for k, v in (saved.get("kinds") or {}).items() if k in KINDS})
         if "radius" in saved and "near" not in saved:
             # from before there were filters, when a small radius was the only way to see less
@@ -221,7 +223,7 @@ class Wall:
 
     def canvas(self, key, began, data):
         c = Canvas()
-        scenes.draw(key, c, time.time() - began, {**data, "arrives": self.settings["alerts"].get(key)}, self.logos)
+        scenes.draw(key, c, time.time() - began, {**renamed(data, self.settings["codes"]), "arrives": self.settings["alerts"].get(key)}, self.logos)
         return c
 
     def draw(self, *this):
@@ -328,6 +330,23 @@ class Wall:
                 await ws.send_str(text)
             except (ConnectionError, RuntimeError):
                 self.watchers.discard(ws)
+
+
+def codes(wanted):
+    """What is right about these: which code to show for which airport."""
+    pairs = {str(k).strip().upper(): str(v or "").strip().upper() for k, v in (wanted if isinstance(wanted, dict) else {}).items()}
+    return {k: v for k, v in list(pairs.items())[:50] if re.fullmatch("[A-Z0-9]{3,4}", k) and re.fullmatch("[A-Z0-9]{2,3}", v) and k != v}      # four don't fit next to a logo
+
+
+def renamed(data, wanted):
+    """The same data with the airports under the codes to show. A copy: everything else goes by the real ones."""
+    out = dict(data)
+    for k in ("from", "to"):
+        if isinstance(out.get(k), dict) and out[k].get("code") in wanted:
+            out[k] = {**out[k], "code": wanted[out[k]["code"]]}
+    if "rows" in out:           # the board of the airport itself
+        out["code"] = wanted.get(out.get("code"), out.get("code"))
+    return out
 
 
 def alerts(wanted):
@@ -556,6 +575,8 @@ async def settings(request):
     if b.get("first") in ("interesting", "newest"):
         s["first"] = b["first"]
     s["alerts"].update(alerts(b.get("alerts")))
+    if isinstance(b.get("codes"), dict):
+        s["codes"] = codes(b["codes"])
     if isinstance(b.get("kinds"), dict):
         s["kinds"].update({k: bool(v) for k, v in b["kinds"].items() if k in KINDS})
     for k in ("only_seen",):

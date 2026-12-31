@@ -327,6 +327,17 @@ class Sky(unittest.TestCase):
             self.assertEqual(planes.name(code, said), name)
         self.assertTrue(all(planes.NAMES.values()))
 
+    def test_another_code_for_an_airport(self):
+        self.assertEqual(server.codes({" jfk": "nyc ", "LHR": "LHR", "TOOLONG": "X", "BOS": "B", "CDG": "PAR", "DCA": None, "SFO": "FOUR", "": "ABC"}), {"JFK": "NYC", "CDG": "PAR"})
+        for wrong in (None, [], "JFK=NYC", {}): self.assertEqual(server.codes(wrong), {})
+        d = {"from": LHR, "to": JFK, "miles": 3}; out = server.renamed(d, {"JFK": "LHR", "LHR": "JFK"})      # a swap doesn't go round in circles
+        self.assertEqual((out["from"]["code"], out["to"]["code"], out["to"]["city"]), ("JFK", "LHR", "New York")); self.assertEqual((d["from"], d["to"]), (LHR, JFK)); self.assertEqual(JFK["code"], "JFK")
+        self.assertEqual(server.renamed({"rows": [], "code": "JFK"}, {"JFK": "NYC"})["code"], "NYC")
+        for same in ({"from": None, "to": None}, {}, {"code": "48213907", "wifi": "x"}, {"from": {"code": None}}): self.assertEqual(server.renamed(same, {"JFK": "NYC", "48213907": "X"}), same)
+        for a, b in (("WWW", "MMM"), ("WMW", "WWW")):       # the widest there can be still fits
+            c = Canvas(); scenes.draw("overhead", c, 0, server.renamed({"from": LHR, "to": JFK, "miles": 3, "bearing": 0, "type_name": "A380"}, {"LHR": a, "JFK": b}), None)
+            self.assertEqual([y for y in range(H) for x in range(W - scenes.M, W) if c.img.getpixel((x, y)) != (0, 0, 0)], [], (a, b))
+
     def test_a_made_up_callsign_is_none(self):
         for said in ("00000000", "0", "????????", "@@@@@@@@", "--------", "11111111", "12345678", "0-0", "  ", "", None):
             self.assertIsNone(planes.callsign(said), said)
@@ -710,6 +721,8 @@ class InTurn(unittest.TestCase):
                         r = await c.get("/wall?id=abc"); b = await r.content.readexactly(4 + 11 + 3 + 8 + 16384); r.close(); return b[3], b[26:]
                     self.assertEqual(await look(), (0, bytes(16384)))
                     save = lambda b: c.post("/api/settings", json=b, headers={"X-Wall": "1"})
+                    r = await save({"codes": {"jfk": "nyc"}}); self.assertEqual((await r.json())["settings"]["codes"], {"JFK": "NYC"}); self.assertEqual(server.Wall().settings["codes"], {"JFK": "NYC"})
+                    r = await save({"stay": 15}); self.assertEqual((await r.json())["settings"]["codes"], {"JFK": "NYC"}); r = await save({"codes": {}}); self.assertEqual((await r.json())["settings"]["codes"], {})
                     s = await (await save({"off": False, "off_from": "25:00", "off_to": "6:00"})).json(); self.assertEqual([s["settings"][k] for k in ("off", "off_from", "off_to")], [False, "00:00", "23:59"])
                     self.assertEqual(await look(), (40, b"\x55" * 16384))
                     s = await (await save({"off": True, "off_from": "11:30", "off_to": "13:00"})).json(); self.assertTrue(s["off"]); self.assertEqual(json.load(open(d + "/settings.json"))["off_from"], "11:30")

@@ -105,7 +105,7 @@ def _flies(c, y, d, color=AMBER, x=M, right=W - M):
 
 def _route(c, x, y, d):
     a, b = d["from"]["code"], d["to"]["code"]
-    size = MEDIUM if width(a, MEDIUM) + width(b, MEDIUM) + 17 <= W - M - x else SEMI
+    size = next((n for n in (MEDIUM, SEMI) if width(a, n) + width(b, n) + 17 <= W - M - x), SMALL)
     w = c.text(x, y, a, size, WHITE)
     c.picture(plane(AMBER), x + w + 2, y - 10)
     c.text(x + w + 17, y, b, size, WHITE)
