@@ -188,7 +188,7 @@ def _flash(c, t, d, top, big, bottom, color=AMBER):
         return False
     if way in arrivals.STYLES:
         c.moving, c.clock = True, False
-        arrivals.STYLES[way](c, t, top, big, bottom, **({"bearing": d.get("bearing")} if way == "radar" else {}))
+        arrivals.STYLES[way](c, t, top, big, bottom, **({"bearing": d.get("bearing")} if way == "radar" else {"craft": _outline({**d, "track": 75}, WHITE, 19)} if way == "contrails" else {}))
         return True
     back, ink = (color, (0, 0, 0)) if t % 0.8 < 0.4 else ((0, 0, 0), color)
     c.moving, c.clock = True, False

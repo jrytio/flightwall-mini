@@ -301,7 +301,7 @@ const CHANGE={fade:["Fade","Goes dark and comes back with the next screen."],cro
 const ALERTS={favorite:"Favorites",rare:"Neat and rare planes",friend_overhead:"Someone you know"}, setArrives={};
 for(const [k,n] of Object.entries(ALERTS)){
   $("arrives").append(el("div",{className:"pick"},el("b",{textContent:n}),el("div",{className:"chips",id:"arrives-"+k,role:"group","aria-label":`How this comes in: ${n}`})));
-  setArrives[k]=chips("arrives-"+k,[["flash","Flash"],["push","Push"],["calm","Calm"],["board","Split-flap board"],["sign","Terminal sign"],["runway","Runway lights"],["radar","Radar"],["stripes","Airline stripes"]],v=>save({alerts:{[k]:v}},true).then(()=>send("POST","/api/show/"+k)).catch(e=>toast(e.message)));
+  setArrives[k]=chips("arrives-"+k,[["flash","Flash"],["push","Push"],["calm","Calm"],["board","Split-flap board"],["sign","Terminal sign"],["runway","Runway lights"],["radar","Radar"],["contrails","Contrails"]],v=>save({alerts:{[k]:v}},true).then(()=>send("POST","/api/show/"+k)).catch(e=>toast(e.message)));
 }
 const setChange=chips("change",Object.entries(CHANGE).map(([k,[n]])=>[k,n]),k=>save({change:k},true));
 const g=$("addCode"); let codesShown;

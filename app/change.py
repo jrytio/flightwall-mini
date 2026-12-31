@@ -3,7 +3,7 @@ from PIL import Image
 
 STYLES = ["fade", "cross", "dissolve", "cut"]           # what the page offers
 ALERTS = ["favorite", "rare", "friend_overhead"]
-OPENINGS = ["board", "sign", "runway", "radar", "stripes"]     # a few seconds of airport first, see arrivals.py
+OPENINGS = ["board", "sign", "runway", "radar", "contrails"]     # a few seconds of airport first, see arrivals.py
 ARRIVES = ["flash", "push", "calm", *OPENINGS]                # how each of those comes in: the whole wall flashes first, it pushes the old screen away, like any other, or with one of those
 SECONDS = {"cut": 0, "fade": 1.0, "cross": 0.8, "dissolve": 1.2, "push": 0.6}
 NUMBER = {"fade": 1, "cross": 2, "dissolve": 3, "push": 4}      # what the wall calls them

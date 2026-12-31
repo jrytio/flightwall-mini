@@ -170,25 +170,43 @@ def radar(c, t, top, big, bottom, bearing=None):
             c.text(left, y - 2, text, name, color)
 
 
-STRIPES = [(200, 35, 30), (240, 95, 20), (255, 175, 30), (0, 135, 140)]
+@lru_cache(maxsize=1)
+def _sky():
+    """High up on a clear day, with an old trail that the wind has nearly blown away."""
+    img = Image.new("RGB", (W, H))
+    px = img.load()
+    for y in range(H):
+        for x in range(W):
+            old = max(0, 1 - abs(y - 20 - x * 0.2 + 1.5 * math.sin(x / 9)) / 4) * (0.16 + 0.06 * math.sin(x / 5))
+            px[x, y] = tuple(int(v + (225 - v) * old) for v in (8 + y * 0.5, 44 + y * 1.1, 118 + y * 1.3))
+    return img
 
 
-def stripes(c, t, top, big, bottom):
-    """The stripes along the side of an airliner of the seventies, that sweep up to the tail."""
-    front = ease(t / 1.5) * (W + 24)
-    for x in range(min(W, int(front))):
-        y = 37 - round(max(0, x - 88) ** 1.45 / 5.2)
-        for k, color in enumerate(STRIPES):
-            c.d.line((x, y + k * 4, x, y + k * 4 + 2), fill=color)
-    if front < W + 14:
-        c.picture(plane(WHITE), int(front) - 6, 38 - round(max(0, front - 88) ** 1.45 / 5.2))
-    name = largest(top, 88, SMALL, SMALL_LIGHT)
-    rimmed(c, 4, 11, fit(top, name, 88), name, WHITE)
-    name = largest(big, W - 40, LARGE, BIG, MEDIUM, SEMI, SMALL)
-    rimmed(c, 4, 31, fit(big, name, W - 8), name, (255, 235, 200))
-    if t > 0.8 and bottom:
+def contrails(c, t, top, big, bottom, craft=None):
+    """A jet crosses the sky, and its trails spread and fade behind it."""
+    c.img.paste(_sky())
+    speed, px = 41, c.img.load()
+    nose = speed * t - 4
+    way = lambda x: 59 - x * 0.268                               # 15 degrees up
+    for x in range(min(W, max(0, int(nose - 6)))):
+        age = (nose - x) / speed
+        wide, light = 0.7 + age * 1.5, (0.95 - age * 0.17) * (1 - 0.12 * age * math.sin(x / 3.1) * math.sin(x / 7.3))
+        reach = 3 + 2 * wide
+        for y in range(max(0, int(way(x) - reach)), min(H, int(way(x) + reach) + 1)):
+            off = y - way(x)
+            cloud = min(1, sum(math.exp(-((off - side) / wide) ** 2) for side in (-2.2, 2.2))) * light
+            if cloud > 0.04:
+                px[x, y] = tuple(int(v + (238 - v) * cloud) for v in px[x, y])
+    img = craft or plane(WHITE)
+    c.picture(img, int(nose) - img.width // 2, round(way(nose)) - img.height // 2)
+    name = largest(top, W - 8, SMALL, SMALL_LIGHT)
+    rimmed(c, 4, 11, fit(top, name, W - 8), name, WHITE)
+    name = largest(big, W - 8, LARGE, BIG, MEDIUM, SEMI, SMALL)
+    rimmed(c, 4, 31, fit(big, name, W - 8), name, YELLOW)
+    if bottom:
         name = largest(bottom, W - 8, SMALL, SMALL_LIGHT)
-        c.text(4, 62, fit(bottom, name, W - 8), name, AMBER)
+        bottom = fit(bottom, name, W - 8)
+        rimmed(c, W - 4 - width(bottom, name), 60, bottom, name, WHITE)
 
 
-STYLES = {"board": board, "sign": sign, "runway": runway, "radar": radar, "stripes": stripes}
+STYLES = {"board": board, "sign": sign, "runway": runway, "radar": radar, "contrails": contrails}
