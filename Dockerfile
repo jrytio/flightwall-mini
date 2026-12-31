@@ -4,7 +4,6 @@ WORKDIR /srv
 COPY requirements.txt .
 # Debian's fixes since the base image was made. Nothing needs pip afterwards, and scanners complain about it.
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir -r requirements.txt && pip uninstall -y --root-user-action=ignore pip
-COPY fonts ./fonts
 COPY app ./app
 USER 1000:1000
 EXPOSE 8770

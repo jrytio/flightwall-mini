@@ -8,7 +8,21 @@ from PIL import Image
 from app import samples, scenes
 from app.draw import H, W, Canvas
 from app.logos import Logos
-from tools.leds import leds
+
+
+def leds(img, k):
+    """Every dot becomes k by k pixels, with dark lines and corners in between."""
+    dot = Image.new("L", (k, k), 255)
+    for x in range(k):
+        for y in range(k):
+            if x == 0 and y == 0 or x == k - 1 or y == k - 1:
+                dot.putpixel((x, y), 60)
+    grid = Image.new("L", (W * k, H * k))
+    for x in range(W):
+        for y in range(H):
+            grid.paste(dot, (x * k, y * k))
+    return Image.composite(img.resize((W * k, H * k), Image.NEAREST), Image.new("RGB", (W * k, H * k)), grid)
+
 
 out, data, names = sys.argv[1], sys.argv[2], sys.argv[3:] or samples.NAMES
 logos = Logos(os.path.join(data, "logos"))

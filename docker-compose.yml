@@ -3,7 +3,7 @@ services:
     build: .
     image: flightwall
     container_name: flightwall
-    user: "1000:1000"              # whoever owns ./data (on Unraid 99:100)
+    user: "1000:1000"              # whoever owns ./data
     ports: ["8770:8770"]
     environment:
       TZ: America/Denver         # your time zone: the wall shows the time

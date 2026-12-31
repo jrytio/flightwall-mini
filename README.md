@@ -1,82 +1,82 @@
 # FlightWall Mini, run by your own server
 
-New firmware for a retail **FlightWall Mini** (the 128 x 64 LED wall) and a small server that draws everything it shows:
-planes over your house, your airport's arrivals and departures, friends' flights, clock and weather.
+New firmware for a retail **FlightWall Mini** (a 128 x 64 LED wall) and a small server that decides what it shows:
+the planes over your house, the interesting ones on their way, your airport's board, and flights you follow.
 
-![Every screen, with made-up data](docs/screens.png)
+![The screens, with made-up data](docs/screens.png)
 
-- **The wall does very little.** It joins your Wi-Fi and shows the picture your server sends. New screens never need new firmware.
-- **The server does the rest.** One Docker container in Python. It draws 12 pictures a second and has a web page to set everything up.
-- **You can go back.** The original software is saved before anything is written, and one command puts it back.
-- **No wall yet?** The web page shows a live picture of it, so you can run and try the server without any hardware.
+## Philosophy
 
-## Before you start
+- **Only planes.** Everything on the wall is about flights. The clock and weather are just what it shows while the sky is empty.
+- **Worth looking up for.** A wall that shows everything is soon ignored. Rare and big planes are announced from far away, with the time and
+  the direction to look; everyday traffic has to pass your filters.
+- **Calm.** Screens fade from one to the next. Only an alert may flash.
+- **Yours.** It runs at home, without an account, and the plane service never hears where you live. The original software is saved first, and one
+  command puts it back.
 
-- This was built and tested on **one** wall: a Mini with a fixed power cable, and inside it a Huidu **HD-WF2** board (rev V7.2) with
-  an **ESP32-S3** chip. Newer Minis with USB-C ports may be different inside. Look before you flash.
-- Opening the wall probably ends your warranty, and you do all this at your own risk.
-- This is a hobby project. It has nothing to do with the makers of FlightWall.
+## Architecture
 
-## The steps
-
-1. **[Start the server](docs/setup.md)** and look at the picture on its page. Ten minutes, no hardware needed.
-2. **[Open the wall and put the firmware on it](docs/flashing.md).** You need a screwdriver, a USB-A to USB-A data cable, and a
-   Linux computer with Docker.
-3. **Scan the QR code** on the wall with your phone, pick your Wi-Fi, and the wall shows the server's picture.
-4. **[Connect what you have](docs/setup.md#connect-your-apps):** Home Assistant, Flighty, the airport's timetable.
-   All of it is optional. Planes overhead and the clock work without any account.
-
-## What it can show
-
-In turn, in the order you drag them into, each for as long as you like:
-
-| Screen | Needs |
-| --- | --- |
-| Neat planes on the way: what is about to come into view, when it is nearest and where to look | nothing |
-| Favorites: the wall flashes when a type, flight number or registration of yours is on its way | nothing |
-| Planes overhead: airline, route, type, height, which way it flies and where to look | nothing |
-| Airport board: landed, landing, taxiing and departed | nothing |
-| ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key (has a free monthly allowance) |
-| Followed flights: when they leave, where they are, when they land | a flight number, or the Flighty app on a Mac |
-| Clock and weather, while there are no planes to show | Home Assistant, for the weather |
-
-And news that jumps the line: a plane comes over, a rare or military plane, somebody you know flies by.
-After it the wall goes back to the screen it interrupted, for the time it had left.
-
-## How it works
+The server is the brain, and the wall works like a small web browser: it opens a connection and shows what it is sent.
 
 ```
- planes, timetable,
- Home Assistant, Flighty
-              |
-              v
-   +---------------------+   pictures    +------------+
-   |  the server         | ------------> |  the wall  |
-   |  (port 8770)        |  over Wi-Fi   | (ESP32-S3) |
-   +---------------------+               +------------+
-              |
-              v
- web page: live picture, screens, order, speed, keys
+ plane positions,          +------------------+    one connection     +--------------+
+ routes, timetable  -----> |    the server    | --------------------> |   the wall   |
+                           |  (one container) |   changed pixels,     |  (ESP32-S3)  |
+ your phone or PC   <----> |                  |   brightness, time    |              |
+ (live picture, settings)  +------------------+   new firmware        +--------------+
 ```
+
+- **The server** (Python) asks for the planes nearby, picks the ones worth showing, decides whose turn it is and draws every screen. It
+  also has the page with a live picture and all settings. New screens and rules never need new firmware.
+- **The wall** (C++) keeps one connection open and gets only the rows of the picture that changed. With an `https://` address it checks the server's
+  certificate and never falls back to plain.
+- **What has to be smooth happens on the wall:** it slides long lines and fades between screens by itself, so Wi-Fi can't make them stutter.
+- **Updates come over the same address.** The server offers new firmware, the wall checks its checksum and tries it for five minutes. If it
+  crashes or can't hear the server, the wall goes back to the old one.
 
 | Folder | What |
 | --- | --- |
-| `app/` | The server. `sources.py` and `airport.py` get the news, `turns.py` decides whose turn it is, `scenes.py` draws every screen, `outlines.py` the planes without an airline logo, `static/` is the page |
-| `firmware/` | The wall's own program (C++, PlatformIO), `build.sh` and `usb.sh` |
-| `tools/` | Flighty reader, picture of all screens, fonts for the firmware |
-| `tests/` | `tests.test_wall` for the server, `tests.test_firmware` runs the wall's own C++ against it |
+| `app/` | The server. `sources.py` and `airport.py` get the news, `watch.py` picks the planes, `turns.py` decides whose turn it is, `scenes.py` draws |
+| `firmware/` | The wall's own program (PlatformIO), `build.sh` to compile it and `usb.sh` to install it |
+| `docs/` | [Setting up the server](docs/setup.md), [flashing the wall](docs/flashing.md) |
+| `tests/` | `test_wall.py` for the server, `test_firmware.py` runs the wall's own C++ against it |
+| `tools/` | `local.sh` to try changes on your computer, the Flighty reader, and what makes the generated files |
 
-**Make your own screen:** write a function in `app/scenes.py` that draws into a 128 x 64 canvas from a plain dict, add it to `ALL`,
-give it a sample in `app/samples.py`, and put it into the line in `app/turns.py` and `Wall.screens()` in `app/server.py`.
+## Set it up
+
+1. **[Start the server](docs/setup.md)** and look at the live picture on its page. No wall needed for this.
+2. **[Open the wall and put the firmware on it](docs/flashing.md).** You need a screwdriver, a USB-A to USB-A data cable and a Linux computer with Docker.
+3. **Scan the QR code** on the wall with your phone and pick your Wi-Fi.
+
+Before you start:
+
+- This was tested on Minis with a fixed power cable and a Huidu **HD-WF2** board (rev V7.2, **ESP32-S3**). Newer ones with USB-C ports may be
+  different inside. Look before you flash.
+- Opening the wall probably ends your warranty, and you do all this at your own risk.
+- This is a hobby project. It has nothing to do with the makers of FlightWall.
+
+## What it shows
+
+| Screen | Needs |
+| --- | --- |
+| Neat planes on their way: what comes into view soon, when it is nearest and where to look | nothing |
+| Favorites: the wall flashes when a type, flight number or registration of yours is coming | nothing |
+| Planes overhead: airline, route, type, height, distance and direction | nothing |
+| Rare and military planes | nothing |
+| Airport board: landed, landing, taxiing and departed | nothing |
+| ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key |
+| Followed flights: when they leave, where they are, when they land | a flight number, or the Flighty app on a Mac |
+| Clock and weather, while there are no planes | Home Assistant, for the weather |
 
 ## Privacy
 
 - Your position stays on your server. The plane service is only asked about the area around the nearest airport.
-- Keys stay in the data folder, readable by the server only. The page takes keys but never shows them again.
+- Keys stay in the data folder. The page takes keys but never shows them again.
 - The page has no sign-in. Keep it inside your home network, or put it behind a proxy that asks who you are. Don't open port 8770 to the internet.
 
 ## Thanks to
 
+- [pbarcio/flightwall-mini](https://github.com/pbarcio/flightwall-mini), which this is a fork of: the first server, the firmware and the way to put it on the wall.
 - [TheFlightWall_OSS](https://github.com/AxisNimble/TheFlightWall_OSS), which gave the idea. No code of it is used here.
 - [mattackerman808/flightwall](https://github.com/mattackerman808/flightwall), who showed that a retail Mini can be flashed and brought back.
 - [HD-WF1-WF2-LED-MatrixPanel-DMA](https://github.com/mrcodetastic/HD-WF1-WF2-LED-MatrixPanel-DMA) for the pins of the board, and
@@ -86,6 +86,6 @@ give it a sample in `app/samples.py`, and put it into the line in `app/turns.py`
   [airline-logos](https://github.com/Jxck-S/airline-logos), [OurAirports](https://ourairports.com/data/) for the list of airports.
 - [flighty-mcp](https://github.com/LukasHaas/flighty-mcp) for how to read Flighty's database.
 - [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT, in `firmware/lib`), and the X11
-  bitmap fonts in `fonts/` (their terms are at the top of each file).
+  bitmap fonts in `app/fonts/` (their terms are at the top of each file).
 
 The rest is under the [MIT License](LICENSE). Airline and app names and logos belong to their owners.

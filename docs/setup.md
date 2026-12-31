@@ -1,12 +1,11 @@
 # Setting up the server
 
 You need a computer that is always on and has Docker: a NAS, a mini PC, a Raspberry Pi with a 64-bit system.
-It was built and runs on Unraid (x86); other systems should work the same way but haven't been tried.
 
 ## 1. Start it
 
 ```sh
-git clone https://github.com/pbarcio/flightwall-mini
+git clone https://github.com/jrytio/flightwall-mini
 cd flightwall-mini
 mkdir data
 cp config.example.json data/config.json
@@ -33,9 +32,6 @@ docker compose up -d --build
 
 Open `http://YOUR-SERVER:8770`. You see the wall's picture live, before you have touched any hardware.
 
-Without docker compose (on Unraid, for example): copy `deploy.env.example` to `deploy.env`, fill it in and run `./deploy.sh`.
-It also runs the tests first. When a new version doesn't come up, the one before goes on, and `./deploy.sh back` returns to it any time.
-
 **Your own domain** in front of it, like `wall.example.com`? Put it into `config.json`: `"hosts": ["wall.example.com"]`. The wall's page only
 answers to plain addresses, names without a dot, names for home networks (`.local`, `.lan`, `.home.arpa`…) and the names listed there. That way
 another website can't read it through your browser. There is no login, so don't put it on the internet without one in front.
@@ -46,20 +42,15 @@ Everything else is on the page:
 
 - **Screens:** switch them on and off, drag them into your order, set how long each stays. The play button shows an example on the wall.
 - **Flights:** follow a flight by its number.
-- **Settings:** your airport (the nearest one to begin with), brightness, hours in which the wall is off (your apps and FlightAware aren't asked anything then), which planes are neat enough to show from far away, which sides you can see, your favorites that make the wall flash, the filters for all other planes, and who gets a turn when not all fit in one round.
+- **Settings:** your airport (the nearest one to begin with), brightness, hours in which the wall is off (no service is asked anything then), which planes are neat enough to show from far away, which sides you can see, your favorites that make the wall flash, the filters for all other planes, and who gets a turn when not all fit in one round.
 - **Connections:** what is connected, and what isn't answering.
 
-## Connect your apps
+## Connect more
 
 After a change to `config.json`, restart the container: `docker compose restart`.
 
-If your apps run in Docker on the same computer, `http://192.168.x.x:PORT` works.
-
-**Home Assistant** (`ha`): make a long-lived access token on your profile page, under Security. Then name what you have; leave out what you don't:
-
-| Name | What it does |
-| --- | --- |
-| `weather` | a `weather` entity, for the clock screen |
+**Home Assistant** (`ha`), for the weather next to the clock: make a long-lived access token on your profile page, under Security, and name a
+`weather` entity.
 
 **The airport's timetable:** without a key the airport board knows what the free radar sees: landing, landed, taxiing, departed. Cities, gates,
 delays and what leaves next come from [FlightAware AeroAPI](https://www.flightaware.com/commercial/aeroapi/).

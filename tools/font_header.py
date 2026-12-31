@@ -8,7 +8,7 @@ WANT = [("small", "helvB08", 32, 126), ("light", "helvR08", 32, 126), ("semi", "
 
 
 def main():
-    out = ["// Made by tools/font_header.py from the BDF fonts in fonts/. Don't edit by hand.", "#pragma once", "#include <stdint.h>", "",
+    out = ["// Made by tools/font_header.py from the BDF fonts in app/fonts/. Don't edit by hand.", "#pragma once", "#include <stdint.h>", "",
            "struct Glyph { uint8_t w, h; int8_t x, y; uint8_t step; uint16_t at; };", "struct Font { uint8_t first, count; const Glyph* glyphs; const uint32_t* rows; };", ""]
     for name, file, first, last in WANT:
         f, glyphs, rows = Font(file), [], []

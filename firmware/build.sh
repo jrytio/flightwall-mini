@@ -3,10 +3,10 @@
 #   wall.bin       the firmware alone (what the wall takes over Wi-Fi)
 #   wall-full.bin  everything for the first time over USB, written at address 0
 # With --publish the server offers it, and every connected wall updates itself. Raise VERSION first.
-# WALL_SERVER (in ../deploy.env) is the address the wall suggests during its setup, like 192.168.1.20:8770 or https://wall.example.com.
+# WALL_SERVER is the address the wall suggests during its setup, like 192.168.1.20:8770 or https://wall.example.com.
+# DATA is the server's data folder, for --publish (../data if not set).
 set -e
 cd "$(dirname "$0")"
-[ -f ../deploy.env ] && . ../deploy.env
 V=$(cat VERSION)
 RUN="docker run --rm -v flightwall-pio:/pio"
 docker build -q -t flightwall-builder builder >/dev/null

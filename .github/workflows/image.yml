@@ -1,10 +1,10 @@
-# Builds the server's image for the cluster (jrytio/core apps/flightwall pins it by digest).
+# Builds the server's image, with the wall's firmware inside.
 #   any branch -> sha-<7>, so a branch can be tried before it is merged
 #   main       -> sha-<7>, main
 name: Image
 on:
   push:
-    paths: [app/**, fonts/**, requirements.txt, Dockerfile, .dockerignore, firmware/**, .github/workflows/image.yml]
+    paths: [app/**, requirements.txt, Dockerfile, .dockerignore, firmware/**, .github/workflows/image.yml]
   workflow_dispatch:
 permissions: { contents: read, packages: write }
 concurrency: { group: "image-${{ github.ref }}", cancel-in-progress: true }

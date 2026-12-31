@@ -7,7 +7,7 @@ from typing import NamedTuple
 from PIL import Image, ImageChops, ImageDraw
 
 W, H = 128, 64
-FONT_DIR = os.environ.get("WALL_FONTS", os.path.join(os.path.dirname(__file__), "..", "fonts"))
+FONT_DIR = os.path.join(os.path.dirname(__file__), "fonts")
 
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
