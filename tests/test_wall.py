@@ -172,13 +172,13 @@ class Drawing(unittest.TestCase):
                     self.assertLess(max(at(scenes.SKY)), right); high = [i for i in at(scenes.SOFT) + at(scenes.AMBER) if i > max(at(scenes.SKY))]
                     self.assertGreaterEqual(min(high) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
-    def test_the_radar_stands_in_the_middle_and_touches_nothing(self):
+    def test_the_tower_stands_in_the_middle_and_touches_nothing(self):
         for x, right, far in ((2, W - 2, 200), (5, W - 5, 60)):       # in the frame only what can be seen
             for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, far)] + [(0, .2)]:
                 for alt in (900, 9400, 17900, 45000, None):
                     def last(**k): c = Canvas(); scenes._flies(c, 60, {"alt": alt, "bearing": bearing, "track": bearing, "miles": miles, "climb": -900, **k}, scenes.AMBER, x, right); return c.img
-                    without, radar = last(), scenes.RADAR; left, top, end, low = ImageChops.difference(without, last(heard=True)).getbbox()
-                    self.assertEqual((end - left, top, low), (radar.width, 52, 61)); self.assertTrue(0 <= left - (W - radar.width) // 2 <= 8, (x, bearing, miles, left))
+                    without, tower = last(), scenes.TOWER; left, top, end, low = ImageChops.difference(without, last(heard=True)).getbbox()
+                    self.assertEqual((end - left, top, low), (tower.width, 52, 62)); self.assertEqual(left, 61) if miles < 100 and x == 2 else self.assertTrue(61 <= left <= 64, (x, bearing, miles, left))
                     self.assertIsNone(without.crop((left - 1, 50, end + 1, H)).getbbox(), (x, bearing, miles, alt))
 
     def test_where_to_look(self):
