@@ -134,7 +134,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
   <h2>From one screen to the next</h2><div class="list"><div class="pick"><div class="chips" id="change" role="group" aria-label="From one screen to the next"></div><span class="note" id="changeNote" style="margin:0"></span></div></div>
   <h2>In turn</h2><p class="note">Drag to change the order. Screens with nothing to show are skipped. While there are no planes to show, the clock and weather take a turn.</p><div class="list" id="turns"></div>
   <h2>Jumps the line</h2><p class="note">Comes up the moment it happens. Then the wall goes on where it was.</p><div class="list" id="news"></div>
-  <h2>How an alert comes in</h2><p class="note">Flash: the whole wall flashes for three seconds first. Push: it pushes the old screen up and away. Calm: like any other screen.</p><div class="list" id="arrives"></div>
+  <h2>How an alert comes in</h2><p class="note">Flash: the whole wall flashes for three seconds first. Push: it pushes the old screen up and away. Calm: like any other screen. The others open with four seconds from the airport. An emergency flashes red instead of those. Pick one to see it on the wall.</p><div class="list" id="arrives"></div>
 </section>
 
 <section id="s-flights" hidden>
@@ -301,7 +301,7 @@ const CHANGE={fade:["Fade","Goes dark and comes back with the next screen."],cro
 const ALERTS={favorite:"Favorites",rare:"Neat and rare planes",friend_overhead:"Someone you know"}, setArrives={};
 for(const [k,n] of Object.entries(ALERTS)){
   $("arrives").append(el("div",{className:"pick"},el("b",{textContent:n}),el("div",{className:"chips",id:"arrives-"+k,role:"group","aria-label":`How this comes in: ${n}`})));
-  setArrives[k]=chips("arrives-"+k,[["flash","Flash"],["push","Push"],["calm","Calm"]],v=>save({alerts:{[k]:v}},true).then(()=>send("POST","/api/show/"+k)).catch(e=>toast(e.message)));
+  setArrives[k]=chips("arrives-"+k,[["flash","Flash"],["push","Push"],["calm","Calm"],["board","Split-flap board"],["sign","Terminal sign"],["runway","Runway lights"],["radar","Radar"],["contrails","Contrails"]],v=>save({alerts:{[k]:v}},true).then(()=>send("POST","/api/show/"+k)).catch(e=>toast(e.message)));
 }
 const setChange=chips("change",Object.entries(CHANGE).map(([k,[n]])=>[k,n]),k=>save({change:k},true));
 const g=$("addCode"); let codesShown;

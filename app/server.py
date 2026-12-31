@@ -245,7 +245,7 @@ class Wall:
                 nxt.came = time.time()
                 nxt.began, nxt.until = nxt.came - nxt.began, nxt.came + nxt.seconds
                 self.before, self.now = self.last, nxt
-                self.style = {"flash": "cut", "push": "push"}.get(self.settings["alerts"].get(nxt.key), self.settings["change"])
+                self.style = {"push": "push", "calm": self.settings["change"], None: self.settings["change"]}.get(self.settings["alerts"].get(nxt.key), "cut")
                 self.turned = bool(self.before) and self.style != "cut"
             await self.tell()
         s = self.now
