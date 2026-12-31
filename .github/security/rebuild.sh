@@ -36,7 +36,7 @@ scan $NAME new.json
 
 python3 "$HERE/fixes.py" compare "$WORK/old.json" "$WORK/new.json" > "$WORK/fixes.txt"
 echo '{"matches": []}' > "$WORK/none.json"
-python3 "$HERE/fixes.py" compare "$WORK/new.json" "$WORK/none.json" | sed 's/^/::notice::fixed upstream, but not in a version this image can take: /'
+python3 "$HERE/fixes.py" compare "$WORK/new.json" "$WORK/none.json" | sed -n '/./s/^/::notice::fixed upstream, but not in a version this image can take: /p'
 if ! grep -q . "$WORK/fixes.txt"; then echo "Nothing to fix today."; exit 0; fi
 echo "fixes:"; cat "$WORK/fixes.txt"
 
