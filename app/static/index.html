@@ -87,6 +87,13 @@ input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#3a3
 input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--amber)}
 input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:0}
 
+.plane{display:flex;justify-content:space-between;gap:12px;padding:7px 0;font-size:14px}
+.plane+.plane{border-top:1px solid var(--line)}
+.plane span{color:var(--soft)}
+.plane div{min-width:0}.plane div:last-child{text-align:right;color:var(--soft)}
+.plane div.up{color:var(--amber)}
+#around .note{margin:0}
+
 .finder{padding:12px 0;border-bottom:1px solid var(--line)}
 .hits{display:grid;margin-top:6px}
 .hits button{text-align:left;background:none;border:0;border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer}
@@ -154,7 +161,9 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
   <h2>Light</h2><div class="list" id="light"></div>
   <h2>Favorites</h2><p class="note">The wall flashes when one of these is on its way into view, and again when you can see it.</p>
   <div class="list"><div class="pick"><label for="favorites"><b>Planes and flight numbers</b></label><input class="in" id="favorites" placeholder="Like A380, BA117, N747BA" autocomplete="off" autocapitalize="characters" spellcheck="false"></div></div>
-  <h2>Where to look</h2><div class="list" id="area"></div>
+  <h2>Planes right now</h2><p class="note" id="sum" role="status">Looking…</p>
+  <div class="list"><div class="pick"><div class="chips" id="which" role="group" aria-label="Which planes to list"></div><div id="around"></div><button class="btn" id="more" hidden></button></div></div>
+  <h2>Where to look</h2><div class="list" id="area"></div><p class="note" id="any" hidden>Planes that only your own receiver has, and military ones it hears, show up from any distance.</p>
   <h2>Neat planes</h2><p class="note">These pass every filter, with a heads-up before they come into view.</p>
   <div class="list"><div class="pick"><b>Which ones</b><div class="chips" id="neat" role="group" aria-label="Neat planes"></div></div>
   <div class="pick"><label for="neatMore"><b>More types</b></label><input class="in" id="neatMore" placeholder="Type codes, like B762 F16" autocomplete="off" autocapitalize="characters" spellcheck="false"></div></div><div class="list" id="neatly"></div>
@@ -322,6 +331,33 @@ $("airportQ").oninput=()=>{clearTimeout(typing);typing=setTimeout(async()=>{
   $("hits").replaceChildren(...list.map(a=>el("button",{type:"button",onclick:()=>{$("airportChange").click();save({airport:a.code})}},el("b",{textContent:a.code}),` ${a.city}`,el("span",{className:"note",style:"margin:0",textContent:a.name}))),...(q.length>1&&!list.length?[el("p",{className:"note",textContent:"No airport found."})]:[]));
 },180)};
 
+/* the planes around, and what these settings do to them */
+let sky=null, list="on", all=false, looks=0;
+const FEW=6, KIND={airliner:["airliner"],regional:["regional jet"],jet:["private jet"],small:["small plane"],heli:["helicopter"],military:["military plane"]};
+const WHY={kinds:p=>`${KINDS[p.kind]} are off`,near:()=>"Too far away",lowest:()=>"Too low",highest:()=>"Too high",only_seen:()=>"Out of view"};
+const setWhich=chips("which",[["on","On the screen"],["range","In range"]],k=>{list=k;all=false;drawSky()});
+$("more").onclick=()=>{all=!all;drawSky()};
+function drawSky(){
+  if(!sky||!st)return;
+  const {on,hidden}=sky, inside=on.filter(p=>!p.far).length+hidden.length, far=on.filter(p=>p.far).length, up=on.filter(p=>p.up), rest=on.filter(p=>!p.up&&!p.off).length, asked=st.health.planes, tally={};
+  for(const p of hidden){const k=p.why[0]==="kinds"?KIND[p.kind]:Array(2).fill(WHY[p.why[0]]().toLowerCase());(tally[k[0]]??=[0,k])[0]++}
+  $("sum").textContent=st.off?"Not asked while the wall is off.":!on.length&&!hidden.length&&!asked?.ok?"No news about the planes yet.":
+    `${many(inside,"plane")} in range${far?`, and ${far} from farther away that your own receiver caught`:""}. ${up.length||"None"} get${up.length===1?"s":""} a turn on the screen${rest>0?`, and ${rest} more would if there were room in a round`:""}.${st.settings.show.overhead?"":" The Planes screen is switched off."}`
+    +(hidden.length?` Your filters hide ${Object.values(tally).sort((a,b)=>b[0]-a[0]).map(([n,k])=>many(n,...k)).join(", ")}.`:"");
+  const row=(p,note,cls)=>el("div",{className:"plane"},el("div",{},[p.name,p.type].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" · ")||"Unknown plane",el("br"),el("span",{textContent:`${p.miles} mi ${p.way}, ${feet(p.alt)}`})),el("div",{className:cls||"",textContent:note}));
+  const turn=p=>p.up?["Gets a turn","up"]:[p.off?"Screen is off":"No room this round"];
+  const rows=list==="on"?up.map(p=>row(p,p.soon?"On its way into view":p.far?"Your receiver's catch":"")):[...on.map(p=>[p,...turn(p)]).filter(([p])=>!p.far),...hidden.map(p=>[p,p.why.map(w=>WHY[w](p)).join(", ")])].sort((a,b)=>a[0].miles-b[0].miles).map(x=>row(...x));
+  setWhich(k=>k===list); $("which").children[0].textContent=`On the screen (${up.length})`; $("which").children[1].textContent=`In range (${inside})`;
+  $("around").replaceChildren(...(rows.length?all?rows:rows.slice(0,FEW):[el("p",{className:"note",textContent:"None right now."})]));
+  $("more").hidden=rows.length<=FEW; $("more").textContent=all?"Show fewer":`Show all ${rows.length}`;
+}
+async function lookUp(){
+  if($("s-settings").hidden||document.hidden)return;
+  const n=++looks, d=await fetch("/api/planes").then(r=>r.ok?r.json():null).catch(()=>null);
+  if(d&&n===looks){sky=d;drawSky()}
+}
+setInterval(lookUp,6000); addEventListener("hashchange",lookUp);
+
 /* ---- flights ---- */
 const f=$("add"), today=new Date(); f.date.value=new Date(today-today.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");$("flightErr").textContent="";b.disabled=true;
@@ -386,7 +422,8 @@ function update(s){
   const all=[...s.flights,...(s.flighty?.flights||[])].sort((a,b)=>a.date<b.date?-1:1);
   $("flightList").replaceChildren(...(all.length?all.map(x=>el("div",{className:"row"},el("div",{className:"t"},`${x.who}, ${x.flight}`,el("span",{textContent:`${x.way}, ${day(x.date)}${x.id?"":" · from Flighty"}`})),x.id?el("button",{className:"btn",textContent:"Remove","aria-label":`Stop following ${x.who}, ${x.flight}`,onclick:()=>send("DELETE","/api/flights/"+x.id).then(update).catch(e=>toast(e.message))}):null)):[el("div",{className:"row"},el("div",{className:"t"},"Nobody yet",el("span",{textContent:"Add a flight below, and the wall shows when it leaves, where it is and when it lands."})))]));
   $("seen").textContent=`${s.seen.ever} planes of ${s.seen.types} kinds have come over so far.`;
-  drawLinks();
+  $("any").hidden=!s.health.receiver||!!s.health.receiver.off;
+  drawLinks(); lookUp();
 }
 connect();
 </script>

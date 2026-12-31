@@ -57,8 +57,9 @@ After a change to `config.json`, restart the container: `docker compose restart`
 
 - A small radio tower at the bottom of the screen marks the planes your antenna hears. That includes those whose position comes from MLAT: your antenna hears them,
   and other receivers help to work out where they are. What ground stations pass on (TIS-B, ADS-R) doesn't count.
-- Planes that the public service doesn't have join the others. Those, and all military planes your antenna hears, pass every filter and get their turn together with
-  the neat planes. It takes up to a minute until it is certain that nobody else has one. The one limit is how far the wall looks at all, on the page under Neat planes.
+- Planes that the public service doesn't have join the others. Those, and all military planes your antenna hears, pass every filter, come from any
+  distance, and get their turn together with the neat planes. It takes up to a minute until it is certain that nobody else has one. To know, the wall asks the public
+  service for everything within 250 nautical miles of the airport, once a minute.
 - When the public plane service doesn't answer, the planes your receiver hears stay on the wall.
 
 The wall only reads `data/aircraft.json` there, and sends nothing to it.

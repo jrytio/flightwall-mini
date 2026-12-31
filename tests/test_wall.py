@@ -256,6 +256,18 @@ class Watching(unittest.TestCase):
             self.assertEqual(passed(highest=45000, lowest=10000), always | {"high", "far"}); self.assertEqual(passed(lowest=0, only_seen=True), always | {"low", "high"})
             self.assertEqual(passed(only_seen=False, kinds={"small": True}), always | {"tiny"})
 
+    def test_the_page_says_what_the_filters_do(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = source(d, **{**self.settings(), "show": {k: True for k in scenes.ALL}, "radius": 50, "near": 30, "neat": ["777"]})
+            at = lambda hex, t, east, alt: {"hex": hex, "t": t, "lat": 42.37, "lon": -70.97 + east / 51, "alt_baro": alt, "gs": 400, "track": 0}
+            self.look(s, 1000, [at("a", "B738", 8, 9000), at("b", "B738", 40, 36000), at("c", "C172", 9, 2000), at("d", "B77W", 45, 36000), at("e", "B738", 80, 36000), at("f", "B738", 3, "ground")])
+            said = lambda: [[(p["hex"], p["why"]) for p in side] for side in s.preview()]
+            self.assertEqual(said(), [[("d", []), ("a", [])], [("c", ["kinds"]), ("b", ["near"])]])
+            on = lambda: {p["hex"] for p in s.preview()[0]}
+            self.assertEqual(on(), {p["hex"] for p in s.state.planes})
+            s.settings.update(near=200, radius=100, lowest=5000, neat=[]); self.assertEqual(on(), {"a", "b", "d", "e"})         # at once, without another look
+            self.assertEqual({p["hex"]: p["why"] for p in s.preview()[1]}["c"][-1], "lowest"); self.assertNotIn("why", s.state.planes[0])
+
     def test_who_goes_first(self):
         p = lambda hex, away, t="B738", **k: {"hex": hex, "miles": away, "type": t, "squawk": None, "friend": False, "favorite": None, "neat": None, "visible": False, "military": False, **k}
         sky = [p("near", 5), p("seen", 9, visible=True), p("army", 60, military=True), p("neat", 90, neat="787"), p("fav", 140, favorite="BA117"), p("sos", 149, squawk="7700"), p("new", 120), p("ours", 130, ours=True)]
@@ -611,7 +623,9 @@ class AtTheAirport(unittest.TestCase):
             self.assertEqual(look([up("aaaaaa")], [up("aaaaaa", type="mlat")])[1], {})                  # now it does: a plane like any other
             army = up("abcdef", t="C17", dbFlags=1); self.assertEqual(look([army], [])[1], {})
             self.assertEqual(look([army], [{**army, "type": "mlat"}])[1], {"abcdef": (True, True)})      # military we hear ourselves, also when others have it
-            self.assertEqual(look([], [up("abcdef", 200, type="mlat", dbFlags=1)])[1], {})                # but not from further than the wall looks
+            self.assertEqual(look([], [up("abcdef", 200, type="mlat", dbFlags=1)])[1], {"abcdef": (True, True)})      # from any distance
+            look([up("cccccc", 200)], [up("bbbbbb", 200), up("cccccc", 200)]); self.assertEqual(look([up("cccccc", 200)], [up("bbbbbb", 200), up("cccccc", 200)])[1], {"bbbbbb": (True, True)})      # but only what others don't have
+            self.assertEqual(look([], [up("bbbbbb", 330)])[1], {})                                       # nobody can say who has it out there
             s.settings["kinds"] = {"small": True}
             s.cfg["planes_from"] = "http://wall"; real_get = s.borrow
             async def borrow(): s.near = s.wide = (now[0], []); s.reach = (35, 55)
@@ -804,6 +818,19 @@ class InTurn(unittest.TestCase):
                     s = await (await save({"off": True, "off_from": "11:30", "off_to": "13:00"})).json(); self.assertTrue(s["off"]); self.assertEqual(json.load(open(d + "/settings.json"))["off_from"], "11:30")
                 server.wall = old
             asyncio.run(run())
+
+    def test_the_page_lists_what_the_wall_shows(self):
+        plane = lambda hex, away, **k: {"hex": hex, "callsign": hex, "reg": None, "type": "B738", "kind": "airliner", "miles": away, "bearing": 90, "alt": 30000, "squawk": None, "military": False, **k}
+        with tempfile.TemporaryDirectory() as d:
+            w, _ = self.wall(d); s = w.settings
+            sky = [plane("com0", 90, type="B77W", coming=1, nearest={"at": 5}), plane("com1", 95, type="B77W", coming=1, nearest={"at": 3})] + [plane(f"p{i}", 10 + i) for i in range(9)]
+            def look(**k):
+                s["show"].update({k_: v for k_, v in k.items() if k_ in s["show"]}); s.update({k_: v for k_, v in k.items() if k_ not in s["show"]})
+                w.state.around = sky; w.state.planes = w.src.preview()[0]
+                on = w.preview()[0]; most = w.fit()[1]["overhead"]
+                self.assertEqual({p["hex"] for p in on if p["up"]}, {x.id for x in w.screens("coming") + w.screens("overhead")[:most]}); return [p["hex"] for p in on if p["up"]], {p["hex"] for p in on if p["off"]}
+            up, off = look(round=120, stay=20); self.assertEqual((up[:3], off), (["com0", "com1", "p0"], set())); self.assertLess(len(up), 11)
+            look(round=60); self.assertEqual(look(coming=False)[1], {"com0", "com1"}); self.assertEqual(look(coming=True, overhead=False), (["com0", "com1"], {f"p{i}" for i in range(9)}))
 
     def test_a_long_line_goes_to_the_wall_once(self):
         from aiohttp.test_utils import TestClient, TestServer
