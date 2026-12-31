@@ -253,11 +253,15 @@ def friend_overhead(c, t, d, logos):
 
 
 def rare(c, t, d, logos):
+    """Something out of the ordinary. Once the alert has said what, it is a plane like any other; the bar that says so stays for an
+    emergency, and when nothing went before."""
     color = RED if d.get("squawk") in EMERGENCY else AMBER
     name = d.get("type_name") or _flight(d) or "Unknown plane"
     if _flash(c, t, d, d["why"], name, _look(d) or "", color):
         return
     t = _after(t, d)
+    if _intro(d) and d.get("squawk") not in EMERGENCY:
+        return overhead(c, t, d, logos)
     c.d.rectangle((M, M, TOP + 2, M + 11), fill=color)
     c.text(M + 2, M + 9, d["why"], _big(d["why"], TOP - M - 2, SMALL, SMALL_LIGHT), (0, 0, 0), room=TOP - M - 2)
     img = logos.fit(d["logo"], 32, 32) if d.get("logo") and not d.get("military") else None
