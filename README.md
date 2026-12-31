@@ -5,6 +5,10 @@ the planes over your house, the interesting ones on their way, your airport's bo
 
 ![The screens, with made-up data](docs/screens.png)
 
+A fork of [pbarcio/flightwall-mini](https://github.com/pbarcio/flightwall-mini) that keeps only what is about planes. New here: unusual planes are
+announced from far away, favorites and filters decide what else gets a turn, the wall slides long lines and fades between screens by itself,
+and it can reach its server over HTTPS.
+
 ## Philosophy
 
 - **Only planes.** Everything on the wall is about flights. The clock and weather are just what it shows while the sky is empty.
@@ -19,15 +23,15 @@ the planes over your house, the interesting ones on their way, your airport's bo
 The server is the brain, and the wall works like a small web browser: it opens a connection and shows what it is sent.
 
 ```
- plane positions,          +------------------+    one connection     +--------------+
+ plane positions,          +------------------+  one open connection  +--------------+
  routes, timetable  -----> |    the server    | --------------------> |   the wall   |
-                           |  (one container) |   changed pixels,     |  (ESP32-S3)  |
+                           |  (one container) |   changed rows,       |  (ESP32-S3)  |
  your phone or PC   <----> |                  |   brightness, time    |              |
  (live picture, settings)  +------------------+   new firmware        +--------------+
 ```
 
 - **The server** (Python) asks for the planes nearby, picks the ones worth showing, decides whose turn it is and draws every screen. It
-  also has the page with a live picture and all settings. New screens and rules never need new firmware.
+  also serves the web page with the live picture and all settings. New screens and rules never need new firmware.
 - **The wall** (C++) keeps one connection open and gets only the rows of the picture that changed. With an `https://` address it checks the server's
   certificate and never falls back to plain.
 - **What has to be smooth happens on the wall:** it slides long lines and fades between screens by itself, so Wi-Fi can't make them stutter.
@@ -59,10 +63,10 @@ Before you start:
 
 | Screen | Needs |
 | --- | --- |
-| Neat planes on their way: what comes into view soon, when it is nearest and where to look | nothing |
+| Big and unusual planes on their way: when they are nearest and where to look | nothing |
 | Favorites: the wall flashes when a type, flight number or registration of yours is coming | nothing |
 | Planes overhead: airline, route, type, height, distance and direction | nothing |
-| Rare and military planes | nothing |
+| Rare and military planes, and the first of a type ever seen at your place | nothing |
 | Airport board: landed, landing, taxiing and departed | nothing |
 | ...with cities, gates, delays and what leaves next | a FlightAware AeroAPI key |
 | Followed flights: when they leave, where they are, when they land | a flight number, or the Flighty app on a Mac |
