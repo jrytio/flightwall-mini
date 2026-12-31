@@ -8,8 +8,8 @@ the planes over your house, the interesting ones on their way, your airport's bo
 ## Philosophy
 
 - **Only planes.** Everything on the wall is about flights. The clock and weather are just what it shows while the sky is empty.
-- **Worth looking up for.** A wall that shows everything is soon ignored. Rare and big planes are announced from far away, with the time and
-  the direction to look; everyday traffic has to pass your filters.
+- **Worth looking up for.** A wall that shows everything is soon ignored. The big and unusual types you pick are announced from far away, with
+  the time and the direction to look; rare and military planes when they come close. Everyday traffic has to pass your filters.
 - **Calm.** Screens fade from one to the next. Only an alert may flash.
 - **Yours.** It runs at home, without an account, and the plane service never hears where you live. The original software is saved first, and one
   command puts it back.
@@ -50,8 +50,8 @@ The server is the brain, and the wall works like a small web browser: it opens a
 
 Before you start:
 
-- This was tested on Minis with a fixed power cable and a Huidu **HD-WF2** board (rev V7.2, **ESP32-S3**). Newer ones with USB-C ports may be
-  different inside. Look before you flash.
+- It is made for the Huidu **HD-WF2** board (rev V7.2, **ESP32-S3**) and was tested on two walls that have it. Newer Minis with USB-C ports may
+  be different inside. Look before you flash.
 - Opening the wall probably ends your warranty, and you do all this at your own risk.
 - This is a hobby project. It has nothing to do with the makers of FlightWall.
 
