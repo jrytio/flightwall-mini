@@ -37,6 +37,7 @@ DEFAULTS = {
 }
 DARK = bytes(W * H * 2)
 PAGE = os.path.join(os.path.dirname(__file__), "static", "index.html")
+SOON = 4                        # so many neat planes on their way have a screen
 SICK, DEAD = 30, 120            # seconds without a new look at the picture: when we say so, and when we give up
 
 
@@ -99,7 +100,7 @@ class Wall:
         if key == "overhead":
             return [one(p["hex"], p) for p in s.planes if not p.get("coming")]
         if key == "coming":
-            return [one(p["hex"], p) for p in sorted((p for p in s.planes if p.get("coming")), key=lambda p: p["nearest"]["at"])[:4]]
+            return [one(p["hex"], p) for p in sorted((p for p in s.planes if p.get("coming")), key=lambda p: p["nearest"]["at"])[:SOON]]
         if key == "tracked":
             soon = lambda p: p.get("part") is not None or p.get("status") or (p.get("departs") or p["sort"]) - now < 2 * 86400
             return [one(person(p), p) for p in s.people if soon(p)]
@@ -115,6 +116,15 @@ class Wall:
                     out.append(one(side, {"side": side, "every": every}, every * turns))
             return out
         return []
+
+    def preview(self):
+        """For the settings page: the planes that pass, each with whether it gets a turn, and those in range that don't. Those on their way into view have a screen of their own."""
+        (on, hidden), show = self.src.preview(), self.settings["show"]
+        soon, others = sorted((p for p in on if p.get("coming")), key=lambda p: p["nearest"]["at"]), [p for p in on if not p.get("coming")]
+        up = soon[:SOON] * show["coming"] + others[:self.fit(len(others))[1]["overhead"]] * show["overhead"]
+        for p in on:
+            p["up"], p["off"] = any(p is x for x in up), not show["coming" if p.get("coming") else "overhead"]
+        return on, hidden
 
     def fit(self, planes=None):
         """What goes into one round, so that it takes no longer than asked for: (seconds a screen stays, how many of each kind). `planes`: if there were so many.
@@ -504,10 +514,10 @@ async def status(request):
 @routes.get("/api/planes")
 async def around(request):
     """For the settings page: which planes in range get on the wall with the settings as they are now, and what keeps the others off."""
-    on, hidden = wall.src.preview()
+    on, hidden = wall.preview()
     tell = lambda p: {"name": p.get("number") or p["callsign"] or p["reg"], "type": p["type_name"], "miles": round(p["miles"]), "way": scenes.compass_word(p["bearing"]), "alt": p["alt"], "kind": p["kind"],
-                      "far": p["miles"] > wall.settings["radius"], "heard": p["heard"], "why": p["why"]}
-    return web.json_response({"fits": wall.fit(len(on))[1]["overhead"] if wall.settings["show"]["overhead"] else 0, "on": [tell(p) for p in on], "hidden": [tell(p) for p in hidden]})
+                      "far": p["miles"] > wall.settings["radius"], "soon": bool(p.get("coming")), "up": p.get("up", False), "off": p.get("off", False), "why": p["why"]}
+    return web.json_response({"on": [tell(p) for p in on], "hidden": [tell(p) for p in hidden]})
 
 
 @routes.get("/api/radar")

@@ -819,6 +819,19 @@ class InTurn(unittest.TestCase):
                 server.wall = old
             asyncio.run(run())
 
+    def test_the_page_lists_what_the_wall_shows(self):
+        plane = lambda hex, away, **k: {"hex": hex, "callsign": hex, "reg": None, "type": "B738", "kind": "airliner", "miles": away, "bearing": 90, "alt": 30000, "squawk": None, "military": False, **k}
+        with tempfile.TemporaryDirectory() as d:
+            w, _ = self.wall(d); s = w.settings
+            sky = [plane("com0", 90, type="B77W", coming=1, nearest={"at": 5}), plane("com1", 95, type="B77W", coming=1, nearest={"at": 3})] + [plane(f"p{i}", 10 + i) for i in range(9)]
+            def look(**k):
+                s["show"].update({k_: v for k_, v in k.items() if k_ in s["show"]}); s.update({k_: v for k_, v in k.items() if k_ not in s["show"]})
+                w.state.around = sky; w.state.planes = w.src.preview()[0]
+                on = w.preview()[0]; most = w.fit()[1]["overhead"]
+                self.assertEqual({p["hex"] for p in on if p["up"]}, {x.id for x in w.screens("coming") + w.screens("overhead")[:most]}); return [p["hex"] for p in on if p["up"]], {p["hex"] for p in on if p["off"]}
+            up, off = look(round=120, stay=20); self.assertEqual((up[:3], off), (["com0", "com1", "p0"], set())); self.assertLess(len(up), 11)
+            look(round=60); self.assertEqual(look(coming=False)[1], {"com0", "com1"}); self.assertEqual(look(coming=True, overhead=False), (["com0", "com1"], {f"p{i}" for i in range(9)}))
+
     def test_a_long_line_goes_to_the_wall_once(self):
         from aiohttp.test_utils import TestClient, TestServer
         with tempfile.TemporaryDirectory() as d:

@@ -339,14 +339,14 @@ const setWhich=chips("which",[["on","On the screen"],["range","In range"]],k=>{l
 $("more").onclick=()=>{all=!all;drawSky()};
 function drawSky(){
   if(!sky||!st)return;
-  const {on,hidden,fits}=sky, inside=on.filter(p=>!p.far).length+hidden.length, far=on.filter(p=>p.far).length, up=on.slice(0,fits), rest=on.length-fits, tally={};
+  const {on,hidden}=sky, inside=on.filter(p=>!p.far).length+hidden.length, far=on.filter(p=>p.far).length, up=on.filter(p=>p.up), rest=on.filter(p=>!p.up&&!p.off).length, asked=st.health.planes, tally={};
   for(const p of hidden){const k=p.why[0]==="kinds"?KIND[p.kind]:Array(2).fill(WHY[p.why[0]]().toLowerCase());(tally[k[0]]??=[0,k])[0]++}
-  $("sum").textContent=st.off?"Not asked while the wall is off.":!st.settings.show.overhead?`${many(inside,"plane")} in range. The Planes screen is switched off, so none of them get a turn.`:
-    `${many(inside,"plane")} in range${far?`, and ${far} from farther away that your own receiver caught`:""}. ${up.length||"None"} get${up.length===1?"s":""} a turn on the screen${rest>0?`, and ${rest} more would if there were room in a round`:""}.`
+  $("sum").textContent=st.off?"Not asked while the wall is off.":!on.length&&!hidden.length&&!asked?.ok?"No news about the planes yet.":
+    `${many(inside,"plane")} in range${far?`, and ${far} from farther away that your own receiver caught`:""}. ${up.length||"None"} get${up.length===1?"s":""} a turn on the screen${rest>0?`, and ${rest} more would if there were room in a round`:""}.${st.settings.show.overhead?"":" The Planes screen is switched off."}`
     +(hidden.length?` Your filters hide ${Object.values(tally).sort((a,b)=>b[0]-a[0]).map(([n,k])=>many(n,...k)).join(", ")}.`:"");
   const row=(p,note,cls)=>el("div",{className:"plane"},el("div",{},[p.name,p.type].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" · ")||"Unknown plane",el("br"),el("span",{textContent:`${p.miles} mi ${p.way}, ${feet(p.alt)}`})),el("div",{className:cls||"",textContent:note}));
-  const turn=(p,i)=>i<fits?["Gets a turn","up"]:[fits?"No room this round":"Screen is off"];
-  const rows=list==="on"?up.map(p=>row(p,p.far?"Your receiver's catch":"")):[...on.map((p,i)=>[p,...turn(p,i)]).filter(([p])=>!p.far),...hidden.map(p=>[p,p.why.map(w=>WHY[w](p)).join(", ")])].sort((a,b)=>a[0].miles-b[0].miles).map(x=>row(...x));
+  const turn=p=>p.up?["Gets a turn","up"]:[p.off?"Screen is off":"No room this round"];
+  const rows=list==="on"?up.map(p=>row(p,p.soon?"On its way into view":p.far?"Your receiver's catch":"")):[...on.map(p=>[p,...turn(p)]).filter(([p])=>!p.far),...hidden.map(p=>[p,p.why.map(w=>WHY[w](p)).join(", ")])].sort((a,b)=>a[0].miles-b[0].miles).map(x=>row(...x));
   setWhich(k=>k===list); $("which").children[0].textContent=`On the screen (${up.length})`; $("which").children[1].textContent=`In range (${inside})`;
   $("around").replaceChildren(...(rows.length?all?rows:rows.slice(0,FEW):[el("p",{className:"note",textContent:"None right now."})]));
   $("more").hidden=rows.length<=FEW; $("more").textContent=all?"Show fewer":`Show all ${rows.length}`;
