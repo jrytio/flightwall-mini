@@ -2,8 +2,8 @@
 import asyncio, datetime, json, math, os, sqlite3, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 import aiohttp
-from PIL import Image
-from app import outlines, planes, samples, scenes, server, watch
+from PIL import Image, ImageStat
+from app import arrivals, change, outlines, planes, samples, scenes, server, watch
 from app.draw import H, W, Canvas, logo, rgb565
 from app import airport
 from app.geo import bearing, flown, miles, on_the_way
@@ -789,6 +789,32 @@ class InTurn(unittest.TestCase):
                     time.time = self.real_time
         for d in ({"why": "First one ever here", "type_name": "A very long aircraft name that never ends at all"}, {"why": "W" * 40, "type_name": None, "bearing": None}, {"squawk": "7700", "why": "Emergency"}):      # whatever it is called
             for t in (.1, .5, 3.1, 3.3): scenes.draw("rare", Canvas(), t, {**plane, "arrives": "flash", **d}, w.logos)
+
+    def test_an_alert_with_an_opening(self):
+        plane = {**samples.make("overhead")[0][1], "hex": "a1"}
+        odd = [{}, {"why": "", "type_name": None, "bearing": None, "number": None}, {"why": "W" * 60, "type_name": "A very long name that never ends at all", "who": "Zoë 😀 " * 9, "favorite": "Ü" * 40}, {"who": "😀", "favorite": "", "why": "x"}]
+        self.assertEqual(set(arrivals.STYLES), set(change.OPENINGS))
+        with tempfile.TemporaryDirectory() as d:
+            w, go = self.wall(d, change="dissolve", alerts={"rare": "board"}); w.state.planes[:] = [plane]
+            go(3); w.state.alert("rare", {**plane, "why": "Rare plane"}, 15); go(2); self.assertEqual((w.now.key, w.style), ("rare", "cut"))
+            for way in change.OPENINGS:
+                for scene in change.ALERTS:
+                    for more in odd:
+                        for t in (0, .02, .4, 1.3, 2.9, 3.99, 4.01, 9):
+                            c = Canvas(); scenes.draw(scene, c, t, {**plane, "who": "Sarah", "favorite": "A380", "why": "Rare plane", "arrives": way, **more}, w.logos); self.assertTrue(c.moving or t > 4)
+                light = []              # of the wall as a whole and of each quarter: it may not go up and down by a tenth more than three times in any second
+                for k in range(60):
+                    c = Canvas(); scenes.draw("rare", c, k / 12, {**plane, "why": "Rare plane", "arrives": way}, w.logos)
+                    g = c.img.convert("L"); light.append([ImageStat.Stat(g.crop(b)).mean[0] / 255 for b in ((0, 0, 128, 64), (0, 0, 64, 32), (64, 0, 128, 32), (0, 32, 64, 64), (64, 32, 128, 64))])
+                for line in zip(*light):
+                    turns, low, high, up = [], line[0], line[0], None
+                    for k, v in enumerate(line):
+                        low, high = min(low, v), max(high, v)
+                        if up is not True and v - low >= .1: turns.append(k); up, high = True, v
+                        elif up is not False and high - v >= .1: turns.append(k); up, low = False, v
+                        if up: low = v if v > high - .001 else low
+                    self.assertLessEqual(max([sum(a <= k < a + 12 for k in turns) for a in turns] or [0]), 6, way)
+            red = Canvas(); scenes.draw("rare", red, .1, {**plane, "why": "Emergency", "squawk": "7700", "arrives": "board"}, w.logos); self.assertEqual(red.img.getpixel((1, 1)), scenes.RED)
 
     def test_an_alert_that_comes_back_does_not_flash_again(self):
         plane = {**samples.make("overhead")[0][1], "hex": "a1", "favorite": "A380"}

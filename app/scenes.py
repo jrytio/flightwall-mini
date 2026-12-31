@@ -7,7 +7,7 @@ import time
 
 import segno
 
-from . import outlines
+from . import arrivals, outlines
 from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, W, WHITE, plane, width
 
 M = 2                                   # the margin: nothing but a flash or the lights comes closer to the edge than this many pixels
@@ -177,13 +177,19 @@ def coming(c, t, d, logos):
 
 
 FLASH = 3.2      # seconds
+EMERGENCY = ("7500", "7600", "7700")
 
 
 def _flash(c, t, d, top, big, bottom, color=AMBER):
     """The whole wall flashes while a plane flies across, when the page says that this alert does. True while that goes on.
     Slow enough not to bother anybody who can't stand flashing lights: under two a second."""
-    if d.get("arrives") != "flash" or t >= FLASH:
+    way = _way(d)
+    if t >= _intro(d):
         return False
+    if way in arrivals.STYLES:
+        c.moving, c.clock = True, False
+        arrivals.STYLES[way](c, t, top, big, bottom, **({"bearing": d.get("bearing")} if way == "radar" else {}))
+        return True
     back, ink = (color, (0, 0, 0)) if t % 0.8 < 0.4 else ((0, 0, 0), color)
     c.moving, c.clock = True, False
     c.d.rectangle((0, 0, W, H), fill=back)
@@ -199,9 +205,21 @@ def _flash(c, t, d, top, big, bottom, color=AMBER):
     return True
 
 
+def _way(d):
+    """How this alert comes in. An emergency always flashes, unless it was to come in calmly or with a push."""
+    way = d.get("arrives")
+    return "flash" if way in arrivals.STYLES and d.get("squawk") in EMERGENCY else way
+
+
+def _intro(d):
+    """How long that takes before the alert's own screen is up."""
+    way = _way(d)
+    return FLASH if way == "flash" else arrivals.SECONDS if way in arrivals.STYLES else 0
+
+
 def _after(t, d):
     """How long the alert's own screen has been up."""
-    return t - FLASH if d.get("arrives") == "flash" else t
+    return t - _intro(d)
 
 
 def favorite(c, t, d, logos):
@@ -209,7 +227,7 @@ def favorite(c, t, d, logos):
     if _flash(c, t, d, "Your favorite", d.get("favorite") or "", "is on its way" if d.get("coming") else "is in view"):
         return
     (coming if d.get("coming") and d.get("nearest") else overhead)(c, _after(t, d), d, logos)
-    runs, px, step = d.get("arrives") == "flash", c.img.load(), int(t * 8)
+    runs, px, step = _way(d) == "flash", c.img.load(), int(t * 8)
     c.moving = c.moving or runs
     edge = [(x, 0) for x in range(W)] + [(W - 1, y) for y in range(H)] + [(x, H - 1) for x in range(W - 1, -1, -1)] + [(0, y) for y in range(H - 1, -1, -1)]
     for i, (x, y) in enumerate(edge):
@@ -234,7 +252,7 @@ def friend_overhead(c, t, d, logos):
 
 
 def rare(c, t, d, logos):
-    color = RED if d.get("squawk") in ("7500", "7600", "7700") else AMBER
+    color = RED if d.get("squawk") in EMERGENCY else AMBER
     name = d.get("type_name") or _flight(d) or "Unknown plane"
     if _flash(c, t, d, d["why"], name, _look(d) or "", color):
         return
