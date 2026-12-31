@@ -632,9 +632,20 @@ class AtTheAirport(unittest.TestCase):
             self.assertFalse(s.state.health["receiver"]["ok"]); self.assertEqual(look([up("aaaaaa")], TimeoutError(), 60), (True, {"aaaaaa": (False, False)}))
             self.assertEqual(look(TimeoutError(), [up("bbbbbb")], 200), (False, {"bbbbbb": (True, False)}))      # the public one is long gone: ours goes on, and says nothing about who else has it
             self.assertEqual(look(TimeoutError(), TimeoutError(), 200), (False, {}))
+            # what we hear goes before what we reckon, and a plane that landed is gone
+            look([up("aaaaaa")], []); fast = {**up("aaaaaa"), "gs": 400}; look([fast], [])
+            look(TimeoutError(), [{**up("aaaaaa"), "alt_baro": 1200}], 60); self.assertEqual([(p["alt"], round(p["miles"])) for p in s.state.planes], [(1200, 2)])
+            self.assertEqual(look(TimeoutError(), [{**up("aaaaaa"), "alt_baro": "ground"}]), (False, {}))
             s.own_clock = 5
             async def stuck(url, **k): return {"now": 5, "aircraft": [up("aaaaaa")]}
             s.get = stuck; self.assertFalse(asyncio.run(s.do("receiver", s.listen))); self.assertEqual(s.state.health["receiver"]["note"], "Stopped")
+
+    def test_what_was_there_at_the_start_is_no_news(self):
+        up = lambda hex: {"hex": hex, "type": "adsb_icao", "seen": 1, "t": "B738", "alt_baro": 30000, "lat": 42.4, "lon": -70.97, "gs": 0, "track": 0}
+        with tempfile.TemporaryDirectory() as d:
+            s = source(d); news = lambda: [a[1]["hex"] for a in s.state.alerts if a[0] == "new_plane"]
+            self.own(s, TimeoutError(), [up("aaaaaa")]); self.own(s, [up("aaaaaa"), up("bbbbbb")], [up("aaaaaa")]); self.assertEqual(news(), [])
+            self.own(s, [up("aaaaaa"), up("bbbbbb"), up("cccccc")], []); self.assertEqual(news(), ["cccccc"])
 
     def test_no_receiver_is_no_trouble(self):
         with tempfile.TemporaryDirectory() as d:
@@ -643,7 +654,7 @@ class AtTheAirport(unittest.TestCase):
     def test_nonsense_from_the_receiver_does_no_harm(self):
         good = {"hex": "aaaaaa", "type": "mlat", "seen": 1}
         self.assertEqual([sources.heard(x) for x in (None, [], {}, {**good, "hex": 5}, {**good, "hex": "~aaaaa"}, {**good, "type": ["mlat"]}, {**good, "seen": "1"}, {**good, "seen": float("nan")})], [None] * 8)
-        self.assertEqual(sources.heard({**good, "gs": "fast", "track": float("nan"), "alt_baro": True, "flight": 7, "dbFlags": 1.5, "lat": 999, "lon": 5, "t": "C17", "x": 1}), {"hex": "aaaaaa", "t": "C17"})
+        self.assertEqual(sources.heard({**good, "gs": "fast", "track": float("nan"), "baro_rate": 1e308, "alt_baro": True, "flight": 7, "dbFlags": 1.5, "lat": 999, "lon": 5, "t": "C17", "x": 1}), {"hex": "aaaaaa", "t": "C17"})
         self.assertEqual(sources.heard({**good, "alt_baro": "ground", "lat": 1, "lon": 2}), {"hex": "aaaaaa", "alt_baro": "ground", "lat": 1, "lon": 2})
 
     def test_the_number_on_the_ticket(self):

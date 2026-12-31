@@ -3,7 +3,6 @@
 import asyncio
 import datetime
 import json
-import math
 import os
 import random
 import re
@@ -103,10 +102,10 @@ FIELDS = {"lat": NUMBER, "lon": NUMBER, "alt_baro": NUMBER, "gs": NUMBER, "track
 
 def heard(a):
     """A plane from our own receiver with only what we use of it and only what makes sense, or None when it isn't hearing the plane itself."""
-    ok = lambda v, kinds: isinstance(v, kinds) and not isinstance(v, bool) and (isinstance(v, str) or math.isfinite(v))
+    ok = lambda v, kinds: isinstance(v, kinds) and not isinstance(v, bool) and (isinstance(v, str) or abs(v) < 1e6)      # no NaN, and nothing the sums choke on
     if not isinstance(a, dict) or a.get("type") not in DIRECT or not re.fullmatch(r"[0-9a-f]{6}", str(a.get("hex"))) or not ok(a.get("seen"), NUMBER) or a["seen"] > HEARD:
         return None
-    out = {"hex": a["hex"], **{k: a[k] for k, kinds in FIELDS.items() if ok(a.get(k), kinds)}}
+    out = {"hex": str(a["hex"]), **{k: a[k] for k, kinds in FIELDS.items() if ok(a.get(k), kinds)}}
     if a.get("alt_baro") == "ground":
         out["alt_baro"] = "ground"
     if not (abs(out.get("lat", 99)) <= 90 and abs(out.get("lon", 999)) <= 180):
@@ -386,7 +385,10 @@ class Sources:
         # the plane: one that just showed up gets there a moment later
         known, asked = {a["hex"] for a in self.near[1] + self.wide[1] if placed(a)}, (self.wide if far > close else self.near)[0]
         only = {h for h, a in own.items() if placed(a) and h not in known and self.placed.get(h, now) < asked and miles(ap["lat"], ap["lon"], a["lat"], a["lon"]) < far * 1.15}
-        found = [a for a in found if placed(a)]
+        # where both have a plane, the public radar's last answer counts. What we only reckon from an older one gives way to what we hear, also when that is: it landed
+        told = set() if trouble else {a["hex"] for a in self.near[1]}
+        better = {h for h, a in own.items() if h not in told and (placed(a) or a.get("alt_baro") == "ground")}
+        found = [a for a in found if placed(a) and a["hex"] not in better]
         there = {a["hex"] for a in found}
         found += [a for h, a in own.items() if h not in there and placed(a)]
         out, friends, flights = [], {x for f in self.state.people for x in (f.get("callsign"), f.get("reg")) if x}, await self.wished()
@@ -437,7 +439,7 @@ class Sources:
             p["told"] = self.notice(p, new_type)
         self.expected = {h: x for h, x in self.expected.items() if now - x[1] < 180}
         self.state.planes = out
-        self.newcomers()
+        self.newcomers(not trouble)
         if trouble:
             raise trouble       # the page tells about it, the wall goes on
         n, rare = self.store.counts(), sum(bool(p["neat"]) for p in out)
@@ -491,10 +493,11 @@ class Sources:
         if not p["visible"] and looks > 1 and x["sees"] <= self.settings["ahead"] * 60:
             p["coming"] = now + x["sees"]
 
-    def newcomers(self):
-        """A plane that wasn't there a moment ago is news, unless we just said something else about it."""
+    def newcomers(self, whole=True):
+        """A plane that wasn't there a moment ago is news, unless we just said something else about it. After a start that begins
+        with the first `whole` look: before it our own receiver may be all we have, and then everything else would be news."""
         fresh = [p for p in self.state.planes if p.get("visible", True) and p.get("chosen", True) and self.once(("plane", p["hex"]), 1) and self.over is not None and not p["told"]]
-        self.over = True
+        self.over = True if whole else self.over
         if fresh and self.settings["show"]["new_plane"]:
             self.state.alert("new_plane", fresh[0], max(8, min(20, self.settings["stay"])))
 
