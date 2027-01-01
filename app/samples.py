@@ -13,8 +13,8 @@ def make(name, code="BOS"):
     now = time.time()
     up = {"track": 225, "bearing": 315, "miles": 3.2, "alt": 36000, "speed": 540, "climb": 0}
     if name == "overhead":
-        return [("overhead", {**up, "airline": "British Airways", "logo": "airline:BAW", "number": "BA117", "type_name": "B777-200", "from": LHR, "to": JFK}),
-                ("overhead", {**up, "airline": "Delta Air Lines", "logo": "airline:DAL", "number": "DL2", "type_name": "B767-400", "from": LHR, "to": BOS, "alt": 24300, "climb": -1400, "bearing": 60, "miles": 5.1}),
+        return [("overhead", {**up, "airline": "British Airways", "logo": "airline:BAW", "number": "BA117", "heard": True, "type_name": "B777-200", "from": LHR, "to": JFK}),
+                ("overhead", {**up, "airline": "Delta Air Lines", "logo": "airline:DAL", "number": "DL2", "heard": "lost", "type_name": "B767-400", "from": LHR, "to": BOS, "alt": 24300, "climb": -1400, "bearing": 60, "miles": 5.1}),
                 ("overhead", {**up, "track": 30, "number": "N20689", "reg": "N20689", "type": "C172", "type_name": "Cessna 172", "alt": 2400, "speed": 104, "bearing": 170, "miles": 1.4, "climb": 400}),
                 ("overhead", {**up, "track": 60, "type": "EC35", "type_name": "Airbus H135 heli", "alt": 1100, "speed": 140, "bearing": 80, "miles": 1.8})]
     if name in ("coming", "favorite"):
