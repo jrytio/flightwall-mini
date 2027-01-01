@@ -175,7 +175,7 @@ class Drawing(unittest.TestCase):
     def test_the_bars_stand_next_to_the_time_and_touch_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             up = {"alt": 9000, "miles": 14, "bearing": 90, "track": 0, "type_name": "A220", "reg": "N12345W", "who": "Sarah", "why": "First one ever here", "from": LHR, "to": BOS, "number": "N12345W"}
-            for scene, more in (("overhead", {}), ("coming", {"nearest": {"at": 1798049400 + 3000, "miles": 2, "bearing": 90}}), ("coming", {"nearest": {"at": 1798049400, "miles": 2, "bearing": 90}}), ("favorite", {"favorite": "A220"}),
+            for scene, more in (("overhead", {}), ("overhead", {"number": "BAW12AB"}), ("coming", {"nearest": {"at": 1798049400 + 3000, "miles": 2, "bearing": 90}}), ("coming", {"nearest": {"at": 1798049400, "miles": 2, "bearing": 90}}), ("favorite", {"favorite": "A220"}),
                                 ("new_plane", {}), ("friend_overhead", {}), ("rare", {}), ("rare", {"squawk": "7700"})):
                 for now in (1798049400, 1798049400 + 4 * 3600 + 60 * 29):      # a short time and a long one
                     def corner(**k): c = Canvas(); scenes.draw(scene, c, 9.9, {**up, **more, "arrives": "calm", "now": now, **k}, Logos(d)); return c.img

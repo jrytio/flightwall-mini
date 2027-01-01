@@ -134,7 +134,7 @@ def overhead(c, t, d, logos):
     has_logo = _logo(c, d, logos, M, M, 38 - M)
     x, room = 40, W - M - 40
     num = _flight(d) or ("Military" if d.get("military") else "Private")
-    c.text(x, FIRST, num, _big(num, _room(d) - x, SMALL, SMALL_LIGHT), SKY, room=_room(d) - x)
+    c.scroll(x, FIRST, _room(d) - x, num, _big(num, _room(d) - x, SMALL, SMALL_LIGHT), SKY, t)
     name = d.get("type_name") or "Unknown plane"
     routed = d.get("from") and d.get("to")
     if routed:
