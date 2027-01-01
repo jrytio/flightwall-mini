@@ -686,7 +686,7 @@ class AtTheAirport(unittest.TestCase):
             self.assertEqual([listen(100, 0), listen(111, 11), listen(108, 8)], [4, 0, 0]); self.assertEqual(s.own_clock, 111)      # overtaken by a newer one
             self.assertEqual(listen(50, 0), 4); self.assertEqual(s.own_clock, 50)                 # the receiver's own clock was set back
             now[0] -= 3600; self.assertIsNone(s.bars("aaaaaa")); self.assertIsNone(listen(52))    # ours was: it is not heard until it really is
-            self.assertEqual(listen(54, 1), 4)
+            now[0] += 3600; self.assertIsNone(listen(53.5)); self.assertEqual(listen(54, 1), 4)
 
     def test_looking_often_makes_no_plane_ours(self):
         up = {"hex": "aaaaaa", "type": "adsb_icao", "seen": 1, "t": "C172", "alt_baro": 9000, "lat": 42.44, "lon": -70.97, "gs": 0, "track": 0}

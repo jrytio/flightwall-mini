@@ -343,7 +343,7 @@ class Sources:
                 raise Stopped       # the page is there, but nothing listens to the antenna any more
             return f"hears {len(self.own[1])} planes"      # we were too soon, it writes a new list every second or so, or this answer was overtaken by a newer one
         planes_ = [a for a in map(heard, x["aircraft"]) if a]
-        self.signal = {**{h: x for h, x in self.signal.items() if abs(now - x[0]) < 600}, **{a["hex"]: self.strength(a, now) for a in planes_}}
+        self.signal = {**{h: x for h, x in self.signal.items() if -SILENCE < now - x[0] < 600}, **{a["hex"]: self.strength(a, now) for a in planes_}}
         self.own_clock, self.own = x["now"], (now, planes_)
         return f"hears {len(planes_)} planes"
 

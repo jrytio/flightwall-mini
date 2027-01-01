@@ -222,7 +222,7 @@ def plane(color=WHITE):
 
 
 def signal(bars):
-    """How well our own receiver hears a plane, as small as on a phone: one to four bars. None: it lost the plane."""
+    """How well our own receiver hears a plane, as small as on a phone: one to four bars. 0: it lost the plane."""
     rows = [["."] * 7 for _ in range(8)]
     for i in range(4):
         for y in range(8):
