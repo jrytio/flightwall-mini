@@ -8,7 +8,7 @@ import time
 import segno
 
 from . import arrivals, outlines
-from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SKY, SMALL, SMALL_LIGHT, SOFT, TOWER, W, WHITE, plane, width
+from .draw import AMBER, BIG, DIM, FAINT, GREEN, H, HUGE, LARGE, MEDIUM, MONO, RED, SEMI, SILENT, SKY, SMALL, SMALL_LIGHT, SOFT, TOWER, W, WHITE, plane, width
 
 M = 2                                   # the margin: nothing but a flash or the lights comes closer to the edge than this many pixels
 FIRST, LAST = M + 8, H - M - 2          # the baselines of the first and the last line; below it there is room for the tail of a g
@@ -83,7 +83,7 @@ def _closer(d):
 
 def _flies(c, y, d, color=AMBER, x=M, right=W - M):
     """Last line for a plane: where it is from here, with a dot that is green when it comes closer, red when it goes away and gray when it
-    flies past at about the same distance, and how high. In the middle a radio tower when our own receiver hears it, always in the same place. No arrow: everybody takes one for the way it flies."""
+    flies past at about the same distance, and how high. In the middle a radio tower when our own receiver hears it, without its waves and with a red light when it lost it, always in the same place. No arrow: everybody takes one for the way it flies."""
     end = x
     if d.get("bearing") is not None:
         near = d["miles"] < 0.5
@@ -93,7 +93,7 @@ def _flies(c, y, d, color=AMBER, x=M, right=W - M):
             end += 11
             end += c.text(end, y, f"{d['miles']:.0f}mi", SMALL, color)
     if d.get("heard"):
-        c.picture(TOWER, max(61, end + 2), y - 8)      # 61 leaves the same room on both sides of the longest lines. Only NW and SW from 100 miles push it on
+        c.picture(SILENT if d["heard"] == "lost" else TOWER, max(61, end + 2), y - 8)      # 61 leaves the same room on both sides of the longest lines. Only NW and SW from 100 miles push it on
     if d.get("alt") is None:
         return
     high = height(d["alt"])

@@ -233,6 +233,18 @@ TOWER = sprite([
     "..w...w..",
     "..w...w..",
 ], GREEN, {"w": WHITE})      # our own receiver hears this plane
+SILENT = sprite([
+    ".........",
+    "....#....",
+    "...###...",
+    "....#....",
+    "....w....",
+    "....w....",
+    "...w.w...",
+    "...w.w...",
+    "..w...w..",
+    "..w...w..",
+], RED, {"w": WHITE})        # it did, until a moment ago
 
 
 def on_black(img):

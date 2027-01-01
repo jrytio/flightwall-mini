@@ -24,7 +24,9 @@ LEGS = "https://vrs-standing-data.adsb.lol/routes"
 REACH = 250                                # nautical miles: the most the public radar gives in one look
 WIDE = 60                                  # seconds between two looks at the whole radius
 KEEP = 180                                 # seconds we go on with the last look when there is no newer one: where the planes should be by now
-HEARD = 60                                 # seconds after its last signal that our own receiver still counts as hearing a plane
+SILENCE = 10                               # seconds without a signal: our own receiver lost the plane. Shorter gaps are normal, also for planes it hears well
+LISTEN = 2                                 # seconds between two looks at it
+HEARD = 60                                 # seconds after its last signal that a plane from our own receiver still counts, for what it is worth to us and where it is
 LOOKUPS = 8                                # new flights we ask the route of at one look; the others are asked at the next
 
 
@@ -107,7 +109,7 @@ def heard(a):
     ok = lambda v, kinds: isinstance(v, kinds) and not isinstance(v, bool) and (isinstance(v, str) or abs(v) < 1e6)      # no NaN, and nothing the sums choke on
     if not isinstance(a, dict) or a.get("type") not in DIRECT or not re.fullmatch(r"[0-9a-f]{6}", str(a.get("hex"))) or not ok(a.get("seen"), NUMBER) or a["seen"] > HEARD:
         return None
-    out = {"hex": str(a["hex"]), **{k: a[k] for k, kinds in FIELDS.items() if ok(a.get(k), kinds)}}
+    out = {"hex": str(a["hex"]), "seen": a["seen"], **{k: a[k] for k, kinds in FIELDS.items() if ok(a.get(k), kinds)}}
     if a.get("alt_baro") == "ground":
         out["alt_baro"] = "ground"
     if not (abs(out.get("lat", 99)) <= 90 and abs(out.get("lon", 999)) <= 180):
@@ -132,6 +134,7 @@ class Sources:
         self.receiver = os.environ.get("WALL_RECEIVER", "").strip().rstrip("/")      # the address of our own tar1090, if there is one
         self.own = (0, [])       # what it heard at the last look: when, and which planes
         self.own_clock = None    # what time it was there
+        self.signal = {}         # hex -> when it last heard that plane
         self.placed = {}         # hex -> since when it knows where that plane is
         self.since = {}          # hex -> when it passed the filters first, and last
         self.friends, self.flights = set(), {}      # the planes people we know are on, and what the flight numbers among the favorites call themselves
@@ -153,6 +156,8 @@ class Sources:
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers={"User-Agent": "led-wall/1.0"})
         self.jobs = [("planes", self.sky, 12), ("weather", self.sky_report, 300), ("people", self.people, 45),
                      ("radar", self.airport.radar, 15), ("timetable", self.airport.timetable, 60)]
+        if self.receiver:
+            self.jobs.append(("receiver", self.listen, LISTEN))
         return [asyncio.create_task(self.keep_doing(*j)) for j in self.jobs]
 
     async def again(self, *names):
@@ -197,7 +202,8 @@ class Sources:
                 failed += 1
             # the planes move on also while the radar has its rest: radar() sees to it that it isn't asked. And never in step
             # with another wall behind the same address, or both ask in the same second, time after time
-            await asyncio.sleep(every + 2 * random.random() if name == "planes" else self.pause(every, failed))
+            # Our own receiver is nobody else's, and its signal is only worth something when it is from now: never long between two looks
+            await asyncio.sleep(every + 2 * random.random() if name == "planes" else min(5, every * (1 + failed)) if name == "receiver" else self.pause(every, failed))
 
     def rest(self):
         """The wall is off: nobody is asked anything. Afterwards it is like after a start: what is old by then is gone, and
@@ -205,7 +211,7 @@ class Sources:
         self.state.planes, self.state.around = [], []
         self.wide, self.near, self.asked_wide, self.expected, self.since = (0, []), (0, []), 0, {}, {}
         self.over = None
-        self.own, self.placed = (0, []), {}
+        self.own, self.placed, self.signal = (0, []), {}, {}
         self.airport.craft = {}
 
     @staticmethod
@@ -330,12 +336,21 @@ class Sources:
     async def listen(self):
         """What our own receiver hears right now: tar1090 has it in the same words as the public radar."""
         x = await self.get(f"{self.receiver}/data/aircraft.json", timeout=aiohttp.ClientTimeout(total=5))
+        now = time.time()
         if x["now"] == self.own_clock:
-            raise Stopped       # the page is there, but nothing listens to the antenna any more
-        now, planes_ = time.time(), [a for a in map(heard, x["aircraft"]) if a]
+            if now - self.own[0] > SILENCE:
+                raise Stopped       # the page is there, but nothing listens to the antenna any more
+            return f"hears {len(self.own[1])} planes"      # we were too soon: it writes a new list every second or so
+        planes_ = [a for a in map(heard, x["aircraft"]) if a]
+        self.signal = {**{h: at for h, at in self.signal.items() if now - at < 600}, **{a["hex"]: now - max(0, a["seen"]) for a in planes_}}
         self.own_clock, self.own = x["now"], (now, planes_)
         self.placed = {a["hex"]: self.placed.get(a["hex"], now) for a in planes_ if placed(a)}
         return f"hears {len(planes_)} planes"
+
+    def hears(self, hex):
+        """Whether our own receiver hears this plane right now: True, "lost" when it did until a moment ago, False when it didn't, or when the receiver itself is silent and nobody knows."""
+        now, at = time.time(), self.signal.get(hex)
+        return False if at is None or now - self.own[0] > SILENCE else now - at <= SILENCE or "lost"
 
     async def sky(self):
         # We ask for everything around the airport and pick what is over the house here,
