@@ -667,11 +667,34 @@ class AtTheAirport(unittest.TestCase):
             self.assertIsNone(s.bars("aaaaaa")); self.assertIsNone(listen(0, ("bbbbbb", 0, -5)))           # never had it
             self.assertEqual(listen(2, ("aaaaaa", 1, -12)), 3); self.assertEqual(listen(7, ("aaaaaa", 8, -12)), 3)      # a short gap
             self.assertEqual(listen(3, ("aaaaaa", 11, -12)), 0); self.assertEqual(listen(60), 0)                       # also when it is off its list
-            self.assertEqual(listen(2, ("aaaaaa", 0, -24)), 1); now[0] += 11; self.assertIsNone(s.bars("aaaaaa"))       # the receiver is silent: nobody knows
+            self.assertEqual(listen(2, ("aaaaaa", 0, -24)), 1); now[0] += 9; self.assertEqual(s.bars("aaaaaa"), 1); now[0] += 7; self.assertIsNone(s.bars("aaaaaa"))       # the receiver is silent: nobody knows
             self.assertEqual(listen(1), 0); self.assertIsNone(listen(700)); listen(2, ("aaaaaa", 0, -5)); s.rest(); self.assertIsNone(s.bars("aaaaaa"))
             self.assertEqual([listen(2, ("aaaaaa", 0, -14.5 - i % 2)) for i in range(20)], [3] * 20)                   # it jumps about a line, the bars don't
             fades = [listen(2, ("aaaaaa", 0, -5 - i / 2)) for i in range(42)]; self.assertEqual((fades[-1], sorted(fades[8:], reverse=True)), (1, fades[8:])); self.assertEqual(set(fades), {1, 2, 3, 4})
             self.assertEqual(listen(20, ("aaaaaa", 0, -5)), 4); self.assertEqual(listen(2, ("aaaaaa", 0, None)), 4)      # back at once, and a receiver that doesn't say how strong
+
+    def test_late_answers_and_a_clock_set_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            s, now, real = source(d), [time.time()], time.time; self.addCleanup(setattr, time, "time", real); time.time = lambda: now[0]
+            def listen(clock, *seen):
+                async def get(url, **k): return {"now": clock, "aircraft": [{"hex": "aaaaaa", "type": "adsb_icao", "seen": x} for x in seen]}
+                s.receiver, s.get = "http://receiver", get; self.assertTrue(asyncio.run(s.do("receiver", s.listen))); return s.bars("aaaaaa")
+            self.assertEqual([listen(100, 0), listen(111, 11), listen(108, 8)], [4, 0, 0]); self.assertEqual(s.own_clock, 111)      # overtaken by a newer one
+            self.assertEqual(listen(50, 0), 4); self.assertEqual(s.own_clock, 50)                 # the receiver's own clock was set back
+            now[0] -= 3600; self.assertIsNone(s.bars("aaaaaa")); self.assertIsNone(listen(52))    # ours was: it is not heard until it really is
+            self.assertEqual(listen(54, 1), 4)
+
+    def test_looking_often_makes_no_plane_ours(self):
+        up = {"hex": "aaaaaa", "type": "adsb_icao", "seen": 1, "t": "C172", "alt_baro": 9000, "lat": 42.44, "lon": -70.97, "gs": 0, "track": 0}
+        with tempfile.TemporaryDirectory() as d:
+            s, now, real = source(d, radius=150, near=200, kinds={}), [time.time()], time.time; self.addCleanup(setattr, time, "time", real); time.time = lambda: now[0]
+            self.own(s, [], [])
+            look = lambda later, ours: (now.__setitem__(0, now[0] + later), self.own(s, [], ours))[1][1]
+            def between(ours):
+                async def get(url, **k): return {"now": s.own_clock + .5, "aircraft": ours}
+                now[0] += 2; s.get = get; self.assertTrue(asyncio.run(s.do("receiver", s.listen)))
+            between([up]); self.assertEqual(look(70, [up]), {})      # just there: the public radar may know it a moment later, so the filters count
+            self.assertEqual(look(70, [up]), {"aaaaaa": (True, True)}); between([]); self.assertEqual(look(12, [up]), {"aaaaaa": (True, True)})      # and a short gap between two looks is no news either
 
     def test_what_was_there_at_the_start_is_no_news(self):
         up = lambda hex: {"hex": hex, "type": "adsb_icao", "seen": 1, "t": "B738", "alt_baro": 30000, "lat": 42.4, "lon": -70.97, "gs": 0, "track": 0}

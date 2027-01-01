@@ -338,14 +338,13 @@ class Sources:
         """What our own receiver hears right now: tar1090 has it in the same words as the public radar."""
         x = await self.get(f"{self.receiver}/data/aircraft.json", timeout=aiohttp.ClientTimeout(total=5))
         now = time.time()
-        if x["now"] == self.own_clock:
-            if now - self.own[0] > SILENCE:
+        if self.own_clock is not None and 0 <= self.own_clock - x["now"] < SILENCE:
+            if abs(now - self.own[0]) > SILENCE:
                 raise Stopped       # the page is there, but nothing listens to the antenna any more
-            return f"hears {len(self.own[1])} planes"      # we were too soon: it writes a new list every second or so
+            return f"hears {len(self.own[1])} planes"      # we were too soon, it writes a new list every second or so, or this answer was overtaken by a newer one
         planes_ = [a for a in map(heard, x["aircraft"]) if a]
-        self.signal = {**{h: x for h, x in self.signal.items() if now - x[0] < 600}, **{a["hex"]: self.strength(a, now) for a in planes_}}
+        self.signal = {**{h: x for h, x in self.signal.items() if abs(now - x[0]) < 600}, **{a["hex"]: self.strength(a, now) for a in planes_}}
         self.own_clock, self.own = x["now"], (now, planes_)
-        self.placed = {a["hex"]: self.placed.get(a["hex"], now) for a in planes_ if placed(a)}
         return f"hears {len(planes_)} planes"
 
     def strength(self, a, now):
@@ -359,9 +358,9 @@ class Sources:
         return at, db, max(bars(db - 1), min(was, bars(db + 1))) if was else bars(db)
 
     def bars(self, hex):
-        """How well our own receiver hears this plane right now, 1 to 4. 0 when it lost it, None when it never had it, or when the receiver itself is silent and nobody knows."""
-        now, x = time.time(), self.signal.get(hex)
-        return None if x is None or now - self.own[0] > SILENCE else x[2] if now - x[0] <= SILENCE else 0
+        """How well our own receiver hears this plane right now, 1 to 4. 0 when it lost it, None when it never had it, or when the receiver itself is silent and nobody knows. That one may miss a look or two."""
+        looked, x = self.own[0], self.signal.get(hex)
+        return None if x is None or abs(time.time() - looked) > SILENCE + 5 else x[2] if abs(looked - x[0]) <= SILENCE else 0
 
     async def sky(self):
         # We ask for everything around the airport and pick what is over the house here,
@@ -389,6 +388,8 @@ class Sources:
         except Exception as e:
             trouble = e
         await listening
+        # only here, not at every look at the receiver: a plane that shows up just before the public radar answers isn't ours alone yet
+        self.placed = {a["hex"]: self.placed.get(a["hex"], now) for a in self.own[1] if placed(a)}
         since = max(0, now - self.own[0])
         own = {a["hex"]: self.later(a, since) for a in self.own[1]} if since <= HEARD else {}
         old = max(0, now - self.near[0])

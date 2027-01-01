@@ -57,8 +57,8 @@ After a change to `config.json`, restart the container: `docker compose restart`
 
 - Signal bars at the bottom of the screen show how well your antenna hears the plane, and the wall looks every 2 seconds. That includes planes whose position comes from MLAT: your
   antenna hears them, and other receivers help to work out where they are. What ground stations pass on (TIS-B, ADS-R) doesn't count.
-- After 10 seconds without a signal the bars go out and a red cross comes up, until your antenna hears the plane again. Without any bars, your antenna never had that plane, or the
-  receiver doesn't answer.
+- After 10 seconds without a signal the bars go out and a red cross comes up, until your antenna hears the plane again. Without any bars, your antenna hasn't heard
+  that plane in the last 10 minutes, or the receiver doesn't answer.
 - Planes that the public service doesn't have join the others. Those, and all military planes your antenna hears, pass every filter, come from any
   distance, and get their turn together with the neat planes. It takes up to a minute until it is certain that nobody else has one. To know, the wall asks the public
   service for everything within 250 nautical miles of the airport, once a minute.
