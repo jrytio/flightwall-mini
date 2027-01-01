@@ -236,7 +236,7 @@ class Wall:
     def canvas(self, key, began, data):
         c = Canvas()
         if "heard" in data and data.get("hex"):
-            data = {**data, "heard": self.src.hears(data["hex"])}      # what is up changes the moment the signal does
+            data = {**data, "bars": self.src.bars(data["hex"])}      # what is up changes the moment the signal does
         scenes.draw(key, c, time.time() - began, {**renamed(data, self.settings["codes"]), "arrives": self.settings["alerts"].get(key)}, self.logos)
         return c
 
@@ -333,7 +333,7 @@ class Wall:
                 "flights": self.load(os.path.join(DATA, "flights.json"), []), "flighty": self.flighty(), "aeroapi": self.src.airport.asks, "used": self.src.airport.used(),
                 "airport": {k: self.src.airport.here[k] for k in ("code", "name", "city")},
                 "walls": [{k: l[k] for k in ("version", "signal", "since", "free", "low")} for l in self.links.values()],
-                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "heard": sum(self.src.hears(p["hex"]) is True for p in self.state.planes), "coming": self.on_the_way(), "tracked": len(self.state.people)},
+                "live": {"overhead": sum(not p.get("coming") for p in self.state.planes), "fits": self.fit()[1]["overhead"], "heard": sum(bool(self.src.bars(p["hex"])) for p in self.state.planes), "coming": self.on_the_way(), "tracked": len(self.state.people)},
                 "seen": self.src.store.counts(), "people": [{k: p.get(k) for k in ("who", "number", "part", "lands", "status", "day")} for p in self.state.people]}
 
     async def tell(self):

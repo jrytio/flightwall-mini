@@ -25,6 +25,7 @@ REACH = 250                                # nautical miles: the most the public
 WIDE = 60                                  # seconds between two looks at the whole radius
 KEEP = 180                                 # seconds we go on with the last look when there is no newer one: where the planes should be by now
 SILENCE = 10                               # seconds without a signal: our own receiver lost the plane. Shorter gaps are normal, also for planes it hears well
+BARS = (-20, -15, -10)                     # dB: how strong a signal is for two, three and four bars. Noise is at about -26
 LISTEN = 2                                 # seconds between two looks at it
 HEARD = 60                                 # seconds after its last signal that a plane from our own receiver still counts, for what it is worth to us and where it is
 LOOKUPS = 8                                # new flights we ask the route of at one look; the others are asked at the next
@@ -100,7 +101,7 @@ def airport(a):
 
 DIRECT = ("adsb_icao", "adsb_icao_nt", "mode_s", "mlat")     # what our antenna picked up from the plane itself. Not what ground stations or others pass on (tisb, adsr, adsc...)
 NUMBER, TEXT = (int, float), (str,)
-FIELDS = {"lat": NUMBER, "lon": NUMBER, "alt_baro": NUMBER, "gs": NUMBER, "track": NUMBER, "true_heading": NUMBER, "baro_rate": NUMBER, "geom_rate": NUMBER, "seen_pos": NUMBER, "dbFlags": (int,),
+FIELDS = {"lat": NUMBER, "lon": NUMBER, "alt_baro": NUMBER, "gs": NUMBER, "track": NUMBER, "true_heading": NUMBER, "baro_rate": NUMBER, "geom_rate": NUMBER, "seen_pos": NUMBER, "rssi": NUMBER, "dbFlags": (int,),
           "flight": TEXT, "r": TEXT, "t": TEXT, "desc": TEXT, "ownOp": TEXT, "category": TEXT, "squawk": TEXT}
 
 
@@ -134,7 +135,7 @@ class Sources:
         self.receiver = os.environ.get("WALL_RECEIVER", "").strip().rstrip("/")      # the address of our own tar1090, if there is one
         self.own = (0, [])       # what it heard at the last look: when, and which planes
         self.own_clock = None    # what time it was there
-        self.signal = {}         # hex -> when it last heard that plane
+        self.signal = {}         # hex -> when it last heard that plane, how strong that was on average, and the bars for it
         self.placed = {}         # hex -> since when it knows where that plane is
         self.since = {}          # hex -> when it passed the filters first, and last
         self.friends, self.flights = set(), {}      # the planes people we know are on, and what the flight numbers among the favorites call themselves
@@ -342,15 +343,25 @@ class Sources:
                 raise Stopped       # the page is there, but nothing listens to the antenna any more
             return f"hears {len(self.own[1])} planes"      # we were too soon: it writes a new list every second or so
         planes_ = [a for a in map(heard, x["aircraft"]) if a]
-        self.signal = {**{h: at for h, at in self.signal.items() if now - at < 600}, **{a["hex"]: now - max(0, a["seen"]) for a in planes_}}
+        self.signal = {**{h: x for h, x in self.signal.items() if now - x[0] < 600}, **{a["hex"]: self.strength(a, now) for a in planes_}}
         self.own_clock, self.own = x["now"], (now, planes_)
         self.placed = {a["hex"]: self.placed.get(a["hex"], now) for a in planes_ if placed(a)}
         return f"hears {len(planes_)} planes"
 
-    def hears(self, hex):
-        """Whether our own receiver hears this plane right now: True, "lost" when it did until a moment ago, False when it didn't, or when the receiver itself is silent and nobody knows."""
-        now, at = time.time(), self.signal.get(hex)
-        return False if at is None or now - self.own[0] > SILENCE else now - at <= SILENCE or "lost"
+    def strength(self, a, now):
+        """What to remember of this signal. It jumps about by a few dB, so we go by the average, and a bar comes or goes only when that is clearly past the line."""
+        before, at, db = self.signal.get(a["hex"]), now - max(0, a["seen"]), a.get("rssi")
+        if db is None or db < -49:
+            return at, None, 4      # not every receiver says how strong, and then we only know that it hears the plane
+        bars, was = lambda db: 1 + sum(db >= line for line in BARS), 0
+        if before and before[1] is not None and now - before[0] <= SILENCE + LISTEN:
+            db, was = before[1] + 0.3 * (db - before[1]), before[2]
+        return at, db, max(bars(db - 1), min(was, bars(db + 1))) if was else bars(db)
+
+    def bars(self, hex):
+        """How well our own receiver hears this plane right now, 1 to 4. 0 when it lost it, None when it never had it, or when the receiver itself is silent and nobody knows."""
+        now, x = time.time(), self.signal.get(hex)
+        return None if x is None or now - self.own[0] > SILENCE else x[2] if now - x[0] <= SILENCE else 0
 
     async def sky(self):
         # We ask for everything around the airport and pick what is over the house here,

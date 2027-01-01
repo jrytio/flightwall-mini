@@ -221,30 +221,19 @@ def plane(color=WHITE):
     return sprite(PLANE_ROWS, color)
 
 
-TOWER = sprite([
-    ".#.....#.",
-    "#.#...#.#",
-    "#.#.w.#.#",
-    "#.#...#.#",
-    ".#..w..#.",
-    "....w....",
-    "...w.w...",
-    "...w.w...",
-    "..w...w..",
-    "..w...w..",
-], GREEN, {"w": WHITE})      # our own receiver hears this plane
-SILENT = sprite([
-    ".........",
-    "....#....",
-    "...###...",
-    "....#....",
-    "....w....",
-    "....w....",
-    "...w.w...",
-    "...w.w...",
-    "..w...w..",
-    "..w...w..",
-], RED, {"w": WHITE})        # it did, until a moment ago
+def signal(bars):
+    """How well our own receiver hears a plane: one to four bars. None: it lost the plane."""
+    rows = [["."] * 11 for _ in range(8)]
+    for i in range(4):
+        for y in range(8):
+            if 8 - y <= (2 * i + 2 if i < bars else 1):
+                rows[y][3 * i] = rows[y][3 * i + 1] = "#" if i < bars else "s" if bars else "r"
+    for i in range(0 if bars else 5):
+        rows[i][3 + i] = rows[i][7 - i] = "r"
+    return sprite(["".join(r) for r in rows], GREEN, {"s": SOFT, "r": RED})
+
+
+BARS = [signal(n) for n in range(5)]
 
 
 def on_black(img):
