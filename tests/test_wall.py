@@ -172,14 +172,20 @@ class Drawing(unittest.TestCase):
                     self.assertLess(max(at(scenes.SKY)), right); high = [i for i in at(scenes.SOFT) + at(scenes.AMBER) if i > max(at(scenes.SKY))]
                     self.assertGreaterEqual(min(high) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
-    def test_the_tower_stands_in_the_middle_and_touches_nothing(self):
-        for x, right, far in ((2, W - 2, 200), (5, W - 5, 60)):       # in the frame only what can be seen
-            for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, far)] + [(0, .2)]:
-                for alt in (900, 9400, 17900, 45000, None):
-                    def last(**k): c = Canvas(); scenes._flies(c, 60, {"alt": alt, "bearing": bearing, "track": bearing, "miles": miles, "climb": -900, **k}, scenes.AMBER, x, right); return c.img
-                    without, tower = last(), scenes.TOWER; left, top, end, low = ImageChops.difference(without, last(heard=True)).getbbox()
-                    self.assertEqual((end - left, top, low), (tower.width, 52, 62)); self.assertEqual(left, 61) if miles < 100 and x == 2 else self.assertTrue(61 <= left <= 64, (x, bearing, miles, left))
-                    self.assertIsNone(without.crop((left - 1, 50, end + 1, H)).getbbox(), (x, bearing, miles, alt))
+    def test_the_bars_stand_next_to_the_time_and_touch_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            up = {"alt": 9000, "miles": 14, "bearing": 90, "track": 0, "type_name": "A220", "reg": "N12345W", "who": "Sarah", "why": "First one ever here", "from": LHR, "to": BOS, "number": "N12345W"}
+            for scene, more in (("overhead", {}), ("overhead", {"number": "BAW12AB"}), ("coming", {"nearest": {"at": 1798049400 + 3000, "miles": 2, "bearing": 90}}), ("coming", {"nearest": {"at": 1798049400, "miles": 2, "bearing": 90}}), ("favorite", {"favorite": "A220"}),
+                                ("new_plane", {}), ("friend_overhead", {}), ("rare", {}), ("rare", {"squawk": "7700"})):
+                for now in (1798049400, 1798049400 + 4 * 3600 + 60 * 29):      # a short time and a long one
+                    def corner(**k): c = Canvas(); scenes.draw(scene, c, 9.9, {**up, **more, "arrives": "calm", "now": now, **k}, Logos(d)); return c.img
+                    lost = corner(bars=0); w = draw.width(scenes.clock(now)[:-3], scenes.SMALL)
+                    for bars in range(5):
+                        img = corner(bars=bars); left, top, right, low = ImageChops.difference(lost, img).getbbox() or (0,) * 4
+                        x = W - 2 - w - 10 - (3 if scene == "friend_overhead" else 0); y = 5 if scene == "friend_overhead" else 2
+                        self.assertEqual(len({img.getpixel((x + 2 * i, y + 7)) for i in range(4)}), 1 if bars in (0, 4) else 2, (scene, bars))
+                        if bars: self.assertTrue(x <= left and right <= x + 7 and y <= top and low <= y + 8, (scene, now, bars, left, right))
+                        self.assertIsNone(img.crop((x - 2, y, x, y + 8)).getbbox(), (scene, now)); self.assertIsNone(img.crop((x + 7, y, x + 9, y + 8)).getbbox(), (scene, now))
 
     def test_where_to_look(self):
         self.assertEqual([scenes._look(d) for d in ({"bearing": 180, "miles": 2.2}, {"bearing": 10, "miles": 0.3}, {})], ["Look S, 2 mi away", "Right above you", None])
@@ -652,7 +658,47 @@ class AtTheAirport(unittest.TestCase):
             self.assertEqual(look(TimeoutError(), [{**up("aaaaaa"), "alt_baro": "ground"}]), (False, {}))
             s.own_clock = 5
             async def stuck(url, **k): return {"now": 5, "aircraft": [up("aaaaaa")]}
-            s.get = stuck; self.assertFalse(asyncio.run(s.do("receiver", s.listen))); self.assertEqual(s.state.health["receiver"]["note"], "Stopped")
+            s.get = stuck; self.assertTrue(asyncio.run(s.do("receiver", s.listen))); now[0] += 11      # twice the same list is only trouble when it lasts
+            self.assertFalse(asyncio.run(s.do("receiver", s.listen))); self.assertEqual(s.state.health["receiver"]["note"], "Stopped")
+
+    def test_the_signal_is_of_this_moment(self):
+        with tempfile.TemporaryDirectory() as d:
+            s, now, real = source(d), [time.time()], time.time; self.addCleanup(setattr, time, "time", real); time.time = lambda: now[0]
+            def listen(later, *planes):
+                now[0] += later
+                async def get(url, **k): return {"now": now[0], "aircraft": [{"hex": h, "type": "adsb_icao", "seen": seen, "rssi": db} for h, seen, db in planes]}
+                s.receiver, s.get = "http://receiver", get; asyncio.run(s.do("receiver", s.listen)); return s.bars("aaaaaa")
+            self.assertIsNone(s.bars("aaaaaa")); self.assertIsNone(listen(0, ("bbbbbb", 0, -5)))           # never had it
+            self.assertEqual(listen(2, ("aaaaaa", 1, -12)), 3); self.assertEqual(listen(7, ("aaaaaa", 8, -12)), 3)      # a short gap
+            self.assertEqual(listen(3, ("aaaaaa", 11, -12)), 0); self.assertEqual(listen(60), 0)                       # also when it is off its list
+            self.assertEqual(listen(2, ("aaaaaa", 0, -24)), 1); now[0] += 9; self.assertEqual(s.bars("aaaaaa"), 1); now[0] += 7; self.assertIsNone(s.bars("aaaaaa"))       # the receiver is silent: nobody knows
+            self.assertEqual(listen(1), 0); self.assertIsNone(listen(700)); listen(2, ("aaaaaa", 0, -5)); s.rest(); self.assertIsNone(s.bars("aaaaaa"))
+            self.assertEqual([listen(2, ("aaaaaa", 0, -14.5 - i % 2)) for i in range(20)], [3] * 20)                   # it jumps about a line, the bars don't
+            fades = [listen(2, ("aaaaaa", 0, -5 - i / 2)) for i in range(42)]; self.assertEqual((fades[-1], sorted(fades[8:], reverse=True)), (1, fades[8:])); self.assertEqual(set(fades), {1, 2, 3, 4})
+            self.assertEqual(listen(20, ("aaaaaa", 0, -5)), 4); self.assertEqual(listen(2, ("aaaaaa", 0, None)), 4)      # back at once, and a receiver that doesn't say how strong
+
+    def test_late_answers_and_a_clock_set_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            s, now, real = source(d), [time.time()], time.time; self.addCleanup(setattr, time, "time", real); time.time = lambda: now[0]
+            def listen(clock, *seen):
+                async def get(url, **k): return {"now": clock, "aircraft": [{"hex": "aaaaaa", "type": "adsb_icao", "seen": x} for x in seen]}
+                s.receiver, s.get = "http://receiver", get; self.assertTrue(asyncio.run(s.do("receiver", s.listen))); return s.bars("aaaaaa")
+            self.assertEqual([listen(100, 0), listen(111, 11), listen(108, 8)], [4, 0, 0]); self.assertEqual(s.own_clock, 111)      # overtaken by a newer one
+            self.assertEqual(listen(50, 0), 4); self.assertEqual(s.own_clock, 50)                 # the receiver's own clock was set back
+            now[0] -= 3600; self.assertIsNone(s.bars("aaaaaa")); self.assertIsNone(listen(52))    # ours was: it is not heard until it really is
+            now[0] += 3600; self.assertIsNone(listen(53.5)); self.assertEqual(listen(54, 1), 4)
+
+    def test_looking_often_makes_no_plane_ours(self):
+        up = {"hex": "aaaaaa", "type": "adsb_icao", "seen": 1, "t": "C172", "alt_baro": 9000, "lat": 42.44, "lon": -70.97, "gs": 0, "track": 0}
+        with tempfile.TemporaryDirectory() as d:
+            s, now, real = source(d, radius=150, near=200, kinds={}), [time.time()], time.time; self.addCleanup(setattr, time, "time", real); time.time = lambda: now[0]
+            self.own(s, [], [])
+            look = lambda later, ours: (now.__setitem__(0, now[0] + later), self.own(s, [], ours))[1][1]
+            def between(ours):
+                async def get(url, **k): return {"now": s.own_clock + .5, "aircraft": ours}
+                now[0] += 2; s.get = get; self.assertTrue(asyncio.run(s.do("receiver", s.listen)))
+            between([up]); self.assertEqual(look(70, [up]), {})      # just there: the public radar may know it a moment later, so the filters count
+            self.assertEqual(look(70, [up]), {"aaaaaa": (True, True)}); between([]); self.assertEqual(look(12, [up]), {"aaaaaa": (True, True)})      # and a short gap between two looks is no news either
 
     def test_what_was_there_at_the_start_is_no_news(self):
         up = lambda hex: {"hex": hex, "type": "adsb_icao", "seen": 1, "t": "B738", "alt_baro": 30000, "lat": 42.4, "lon": -70.97, "gs": 0, "track": 0}
@@ -668,8 +714,8 @@ class AtTheAirport(unittest.TestCase):
     def test_nonsense_from_the_receiver_does_no_harm(self):
         good = {"hex": "aaaaaa", "type": "mlat", "seen": 1}
         self.assertEqual([sources.heard(x) for x in (None, [], {}, {**good, "hex": 5}, {**good, "hex": "~aaaaa"}, {**good, "type": ["mlat"]}, {**good, "seen": "1"}, {**good, "seen": float("nan")})], [None] * 8)
-        self.assertEqual(sources.heard({**good, "gs": "fast", "track": float("nan"), "baro_rate": 1e308, "alt_baro": True, "flight": 7, "dbFlags": 1.5, "lat": 999, "lon": 5, "t": "C17", "x": 1}), {"hex": "aaaaaa", "t": "C17"})
-        self.assertEqual(sources.heard({**good, "alt_baro": "ground", "lat": 1, "lon": 2}), {"hex": "aaaaaa", "alt_baro": "ground", "lat": 1, "lon": 2})
+        self.assertEqual(sources.heard({**good, "gs": "fast", "track": float("nan"), "baro_rate": 1e308, "alt_baro": True, "flight": 7, "dbFlags": 1.5, "lat": 999, "lon": 5, "t": "C17", "x": 1}), {"hex": "aaaaaa", "seen": 1, "t": "C17"})
+        self.assertEqual(sources.heard({**good, "alt_baro": "ground", "lat": 1, "lon": 2}), {"hex": "aaaaaa", "seen": 1, "alt_baro": "ground", "lat": 1, "lon": 2})
 
     def test_the_number_on_the_ticket(self):
         f = lambda call, iata, *sold: airport.ticket({"ident_icao": call, "ident_iata": iata, "operator_icao": call[:3], "codeshares_iata": list(sold)})
@@ -818,6 +864,12 @@ class InTurn(unittest.TestCase):
                     s = await (await save({"off": True, "off_from": "11:30", "off_to": "13:00"})).json(); self.assertTrue(s["off"]); self.assertEqual(json.load(open(d + "/settings.json"))["off_from"], "11:30")
                 server.wall = old
             asyncio.run(run())
+
+    def test_the_bars_change_while_the_plane_is_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, _ = self.wall(d); p = {"hex": "aaaaaa", "alt": 9000, "miles": 4, "bearing": 90, "track": 0, "heard": True}
+            def last(bars): w.src.bars = lambda hex: bars; return w.canvas("overhead", w.clock, p).img.tobytes()
+            self.assertEqual(len({last(n) for n in (None, 0, 1, 2, 3, 4)}), 6); self.assertNotIn("bars", p)
 
     def test_the_page_lists_what_the_wall_shows(self):
         plane = lambda hex, away, **k: {"hex": hex, "callsign": hex, "reg": None, "type": "B738", "kind": "airliner", "miles": away, "bearing": 90, "alt": 30000, "squawk": None, "military": False, **k}

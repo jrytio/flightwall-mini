@@ -369,7 +369,7 @@ const steps=(...li)=>{const o=el("ol",{className:"steps"});o.innerHTML=li.map(x=
 const LINKS=[
   {k:"wall",name:"The wall itself",say:()=>{const w=st.walls[0];return w?["ok",`${w.signal>-60?"Strong":w.signal>-75?"Good":"Weak"} Wi-Fi`,"Version "+w.version]:["bad","Not connected","Is it plugged in?"]}},
   {k:"radar",name:"Plane radar",of:["planes","radar"],what:"Planes over the house and at the airport"},
-  {k:"receiver",name:"Your own receiver",of:["receiver"],what:()=>`${st.live.heard} of the planes on the list. They get a small radio tower on the wall`,add:"Set WALL_RECEIVER to its address"},
+  {k:"receiver",name:"Your own receiver",of:["receiver"],what:()=>`${st.live.heard} of the planes on the list. They get signal bars on the wall`,add:"Set WALL_RECEIVER to its address"},
   {k:"aeroapi",name:"Airport timetable",of:["timetable"],what:()=>st.aeroapi?"Cities, gates and what takes off next":`$${(st.used*.005).toFixed(2)} of the free $5 used this month. It stops at $4.50`,need:()=>st.aeroapi,url:"/api/aeroapi",hint:"AeroAPI key",
     steps:()=>steps('Open <a href="https://www.flightaware.com/commercial/aeroapi/" target="_blank" rel="noopener">FlightAware AeroAPI</a> and sign up for the <b>Personal</b> plan.','In its portal, create an <b>API key</b> and paste it here.','The first $5 a month are free. The wall stops asking at $4.50.')},
   {k:"ha",name:"Home Assistant",of:["weather"],what:"The weather on the clock screen"},
