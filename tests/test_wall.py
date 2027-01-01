@@ -172,16 +172,20 @@ class Drawing(unittest.TestCase):
                     self.assertLess(max(at(scenes.SKY)), right); high = [i for i in at(scenes.SOFT) + at(scenes.AMBER) if i > max(at(scenes.SKY))]
                     self.assertGreaterEqual(min(high) - max(at(scenes.SKY)), 3, (x, bearing, miles, alt))
 
-    def test_the_bars_stand_in_the_middle_and_touch_nothing(self):
-        for x, right, far in ((2, W - 2, 200), (5, W - 5, 60)):       # in the frame only what can be seen
-            for bearing, miles in [(b, m) for b in range(0, 360, 45) for m in (3, 14, far)] + [(0, .2)]:
-                for alt in (900, 9400, 17900, 45000, None):
-                    def last(**k): c = Canvas(); scenes._flies(c, 60, {"alt": alt, "bearing": bearing, "track": bearing, "miles": miles, "climb": -900, **k}, scenes.AMBER, x, right); return c.img
-                    without = last()
+    def test_the_bars_stand_next_to_the_time_and_touch_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            up = {"alt": 9000, "miles": 14, "bearing": 90, "track": 0, "type_name": "A220", "reg": "N12345W", "who": "Sarah", "why": "First one ever here", "from": LHR, "to": BOS, "number": "N12345W"}
+            for scene, more in (("overhead", {}), ("coming", {"nearest": {"at": 1798049400 + 3000, "miles": 2, "bearing": 90}}), ("coming", {"nearest": {"at": 1798049400, "miles": 2, "bearing": 90}}), ("favorite", {"favorite": "A220"}),
+                                ("new_plane", {}), ("friend_overhead", {}), ("rare", {}), ("rare", {"squawk": "7700"})):
+                for now in (1798049400, 1798049400 + 4 * 3600 + 60 * 29):      # a short time and a long one
+                    def corner(**k): c = Canvas(); scenes.draw(scene, c, 9.9, {**up, **more, "arrives": "calm", "now": now, **k}, Logos(d)); return c.img
+                    lost = corner(bars=0); w = draw.width(scenes.clock(now)[:-3], scenes.SMALL)
                     for bars in range(5):
-                        left, top, end, low = ImageChops.difference(without, last(bars=bars)).getbbox()
-                        self.assertEqual((end - left, low), (11, 61)); self.assertEqual(top, {0: 53, 4: 53}.get(bars, 61 - 2 * bars)); self.assertEqual(left, 60) if miles < 100 and x == 2 else self.assertTrue(60 <= left <= 63, (x, bearing, miles, left))
-                        self.assertIsNone(without.crop((left - 1, 50, end + 1, H)).getbbox(), (x, bearing, miles, alt))
+                        img = corner(bars=bars); left, top, right, low = ImageChops.difference(lost, img).getbbox() or (0,) * 4
+                        x = W - 2 - w - 10 - (3 if scene == "friend_overhead" else 0); y = 5 if scene == "friend_overhead" else 2
+                        self.assertEqual(len({img.getpixel((x + 2 * i, y + 7)) for i in range(4)}), 1 if bars in (0, 4) else 2, (scene, bars))
+                        if bars: self.assertTrue(x <= left and right <= x + 7 and y <= top and low <= y + 8, (scene, now, bars, left, right))
+                        self.assertIsNone(img.crop((x - 2, y, x, y + 8)).getbbox(), (scene, now)); self.assertIsNone(img.crop((x + 7, y, x + 9, y + 8)).getbbox(), (scene, now))
 
     def test_where_to_look(self):
         self.assertEqual([scenes._look(d) for d in ({"bearing": 180, "miles": 2.2}, {"bearing": 10, "miles": 0.3}, {})], ["Look S, 2 mi away", "Right above you", None])

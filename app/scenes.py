@@ -81,9 +81,14 @@ def _closer(d):
     return 0 if abs(toward) < 0.17 else 1 if toward > 0 else -1      # within 10 degrees of square to us
 
 
+def _room(d):
+    """How far the first line of a plane may go: the bars of our own receiver stand between it and the time."""
+    return TOP - (7 if d.get("bars") is not None else 0)
+
+
 def _flies(c, y, d, color=AMBER, x=M, right=W - M):
     """Last line for a plane: where it is from here, with a dot that is green when it comes closer, red when it goes away and gray when it
-    flies past at about the same distance, and how high. In the middle how well our own receiver hears it, always in the same place. No arrow: everybody takes one for the way it flies."""
+    flies past at about the same distance, and how high. No arrow: everybody takes one for the way it flies."""
     end = x
     if d.get("bearing") is not None:
         near = d["miles"] < 0.5
@@ -92,8 +97,6 @@ def _flies(c, y, d, color=AMBER, x=M, right=W - M):
             c.d.ellipse((end + 3, y - 6, end + 7, y - 2), fill={1: GREEN, 0: SOFT, -1: RED}[_closer(d)])
             end += 11
             end += c.text(end, y, f"{d['miles']:.0f}mi", SMALL, color)
-    if d.get("bars") is not None:
-        c.picture(BARS[d["bars"]], max(60, end + 1), y - 7)      # 60 leaves the same room on both sides of the longest lines. Only NW and SW from 100 miles push it on
     if d.get("alt") is None:
         return
     high = height(d["alt"])
@@ -131,7 +134,7 @@ def overhead(c, t, d, logos):
     has_logo = _logo(c, d, logos, M, M, 38 - M)
     x, room = 40, W - M - 40
     num = _flight(d) or ("Military" if d.get("military") else "Private")
-    c.text(x, FIRST, num, SMALL, SKY, room=TOP - x)
+    c.text(x, FIRST, num, _big(num, _room(d) - x, SMALL, SMALL_LIGHT), SKY, room=_room(d) - x)
     name = d.get("type_name") or "Unknown plane"
     routed = d.get("from") and d.get("to")
     if routed:
@@ -164,7 +167,7 @@ def coming(c, t, d, logos):
     _logo(c, d, logos, M, M, 38 - M)
     x, room, now = 40, W - M - 40, d.get("now") or time.time()
     left = d["nearest"]["at"] - now
-    c.text(x, FIRST, f"In {span(left)}" if left >= 60 else "Any minute", SMALL, AMBER, room=TOP - x)
+    c.text(x, FIRST, f"In {span(left)}" if left >= 60 else "Any min", SMALL, AMBER, room=_room(d) - x)
     name = d.get("type_name") or d.get("type") or "Neat plane"
     c.scroll(x, 24, room, name, _big(name, room, MEDIUM, SEMI, SMALL), WHITE, t)
     if d.get("from") and d.get("to"):
@@ -264,8 +267,9 @@ def rare(c, t, d, logos):
     t = _after(t, d)
     if _intro(d) and d.get("squawk") not in EMERGENCY:
         return overhead(c, t, d, logos)
-    c.d.rectangle((M, M, TOP + 2, M + 11), fill=color)
-    c.text(M + 2, M + 9, d["why"], _big(d["why"], TOP - M - 2, SMALL, SMALL_LIGHT), (0, 0, 0), room=TOP - M - 2)
+    end = TOP + 2 if d.get("bars") is None else _room(d) - 1
+    c.d.rectangle((M, M, end, M + 11), fill=color)
+    c.scroll(M + 2, M + 9, end - M - 3, d["why"], _big(d["why"], end - M - 3, SMALL, SMALL_LIGHT), (0, 0, 0), t)
     img = logos.fit(d["logo"], 32, 32) if d.get("logo") and not d.get("military") else None
     c.picture(img or _outline(d, color, 33), M, 15, 33, 33)
     c.scroll(38, 29, W - M - 38, name, _big(name, W - M - 38, MEDIUM, SEMI), WHITE, t)
@@ -452,11 +456,14 @@ ALL = {f.__name__: f for f in (coming, favorite, overhead, new_plane, friend_ove
 
 
 def draw(name, c, t, d, logos):
-    """The screen, with the time in its upper right corner. The clock has its own, and the Wi-Fi code no room for one."""
+    """The screen, with the time in its upper right corner, and next to it how well our own receiver hears the plane. The clock has its own, and the Wi-Fi code no room for one."""
     if name in ALL:
         ALL[name](c, t, d, logos)
     if name in ("home", "setup") or not c.clock:
         return
     text, x, y = clock(d.get("now") or time.time())[:-3], W - M - c.inset[0], FIRST + c.inset[1]
-    c.d.rectangle((x - width(text, SMALL) - 2, y - 8, x, y), fill=c.corner)
+    left, bars = x - width(text, SMALL), d.get("bars")
+    c.d.rectangle((left - (2 if bars is None else 11), y - 8, x, y), fill=c.corner)
+    if bars is not None:
+        c.picture(BARS[bars], left - 10, y - 8)
     c.text(x, y, text, SMALL, WHITE, "r")

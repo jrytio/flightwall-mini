@@ -55,7 +55,7 @@ After a change to `config.json`, restart the container: `docker compose restart`
 **Your own ADS-B receiver** (tar1090, as in ultrafeeder, readsb and most feeder images): put the address of its map into `WALL_RECEIVER` in
 `docker-compose.yml`, like `http://192.168.1.40/tar1090`, and run `docker compose up -d`. Then:
 
-- Signal bars at the bottom of the screen show how well your antenna hears the plane, and the wall looks every 2 seconds. That includes planes whose position comes from MLAT: your
+- Small signal bars next to the time show how well your antenna hears the plane, and the wall looks every 2 seconds. That includes planes whose position comes from MLAT: your
   antenna hears them, and other receivers help to work out where they are. What ground stations pass on (TIS-B, ADS-R) doesn't count.
 - After 10 seconds without a signal the bars go out and a red cross comes up, until your antenna hears the plane again. Without any bars, your antenna hasn't heard
   that plane in the last 10 minutes, or the receiver doesn't answer.

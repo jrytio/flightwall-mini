@@ -222,14 +222,14 @@ def plane(color=WHITE):
 
 
 def signal(bars):
-    """How well our own receiver hears a plane: one to four bars. None: it lost the plane."""
-    rows = [["."] * 11 for _ in range(8)]
+    """How well our own receiver hears a plane, as small as on a phone: one to four bars. None: it lost the plane."""
+    rows = [["."] * 7 for _ in range(8)]
     for i in range(4):
         for y in range(8):
             if 8 - y <= (2 * i + 2 if i < bars else 1):
-                rows[y][3 * i] = rows[y][3 * i + 1] = "#" if i < bars else "s" if bars else "r"
+                rows[y][2 * i] = "#" if i < bars else "s"
     for i in range(0 if bars else 5):
-        rows[i][3 + i] = rows[i][7 - i] = "r"
+        rows[i][1 + i] = rows[i][5 - i] = "r"
     return sprite(["".join(r) for r in rows], GREEN, {"s": SOFT, "r": RED})
 
 
